@@ -45,10 +45,10 @@ jobs:
             exit 1
           fi
           echo "Using $SDKMGR"
-          # Accept all SDK licenses (non-interactive)
+          # Accept all SDK licenses (non-interactive). AGP downloads the compile
+          # platform and build-tools from Google Maven during the Gradle build,
+          # so we only need the licenses accepted here.
           yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
-          # Install required packages (do NOT install obsolete 'tools')
-          "$SDKMGR" "platform-tools" "platforms;android-37"
 
       # ------------------------------------------------------------------
       # 4. Remove Termux-only aapt2 override (path doesn't exist on runner)
