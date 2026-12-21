@@ -1,16 +1,14 @@
-name: Build
+name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    outputs:
-      language: ${{ steps.detect.outputs.language }}
     steps:
       # ------------------------------------------------------------------
       # 1. Checkout the repository
@@ -19,91 +17,52 @@ jobs:
         uses: actions/checkout@v4
 
       # ------------------------------------------------------------------
-      # 2. Detect the build system from repo files
+      # 2. Set up JDK (Android Gradle Plugin requires Java 17)
       # ------------------------------------------------------------------
-      - name: Detect build system
-        id: detect
-        run: |
-          if [ -f go.mod ]; then
-            echo "language=go" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -f Cargo.toml ]; then
-            echo "language=rust" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -f package.json ]; then
-            echo "language=node" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ -f pyproject.toml ] || [ -f setup.py ] || [ -f requirements.txt ]; then
-            echo "language=python" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "language=unknown" >> "$GITHUB_OUTPUT"
-
-      # ------------------------------------------------------------------
-      # 3. Set up toolchains (only the one that matches)
-      # ------------------------------------------------------------------
-      - name: Set up Go
-        if: steps.detect.outputs.language == 'go'
-        uses: actions/setup-go@v5
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          go-version-file: 'go.mod'
-          cache: true
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
 
-      - name: Set up Rust toolchain
-        if: steps.detect.outputs.language == 'rust'
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+      # ------------------------------------------------------------------
+      # 3. Set up Android SDK
+      # ------------------------------------------------------------------
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      # ------------------------------------------------------------------
+      # 4. Cache Gradle dependencies
+      # ------------------------------------------------------------------
+      - name: Cache Gradle
+        uses: actions/cache@v4
         with:
-          cache: true
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
-      - name: Set up Node.js
-        if: steps.detect.outputs.language == 'node'
-        uses: actions/setup-node@v4
+      # ------------------------------------------------------------------
+      # 5. Build the debug APK
+      # ------------------------------------------------------------------
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug
+
+      # ------------------------------------------------------------------
+      # 6. Upload APK as a workflow artifact
+      # ------------------------------------------------------------------
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-
-      - name: Set up Python
-        if: steps.detect.outputs.language == 'python'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-          cache: 'pip'
-
-      # ------------------------------------------------------------------
-      # 4. Build
-      # ------------------------------------------------------------------
-      - name: Build Go
-        if: steps.detect.outputs.language == 'go'
-        run: go build ./...
-
-      - name: Build Rust
-        if: steps.detect.outputs.language == 'rust'
-        run: cargo build --release
-
-      - name: Build Node.js
-        if: steps.detect.outputs.language == 'node'
-        run: |
-          npm ci
-          npm run build --if-present
-
-      - name: Build Python
-        if: steps.detect.outputs.language == 'python'
-        run: |
-          python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
-          python -m build 2>/dev/null || true
-
-      # ------------------------------------------------------------------
-      # 5. Fail clearly if nothing was recognized
-      # ------------------------------------------------------------------
-      - name: Fail if no build system detected
-        if: steps.detect.outputs.language == 'unknown'
-        run: |
-          echo "No recognized build system found."
-          echo "Expected one of: go.mod, Cargo.toml, package.json, pyproject.toml, setup.py, requirements.txt"
-          exit 1
+          name: pixelx-debug-apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            **/build/outputs/apk/debug/*.apk
+          retention-days: 30
+          if-no-files-found: error
