@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hello androidx (built on-device)</string>
+    <string name="hello">This APK uses androidx AppCompat.</string>
+    <string name="tap">Tap me</string>
+</resources>

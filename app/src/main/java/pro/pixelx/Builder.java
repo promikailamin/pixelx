@@ -1,0 +1,212 @@
+package pro.pixelx;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+import pro.pixelx.pipeline.BuildManager;
+import pro.pixelx.pipeline.CancelToken;
+import pro.pixelx.pipeline.Logger;
+import pro.pixelx.pipeline.Pipeline;
+
+/**
+ * Builds one project into a signed APK, from any Activity or Service.
+ *
+ * <pre>
+ *   Builder b = new Builder(context, "sample").build(true);   // true = with androidx
+ *   b.setListener(new Builder.Listener() {
+ *       &#64;Override public void on_build_complete(File apk) { ... }
+ *   });
+ *   b.cancel();
+ * </pre>
+ *
+ * Only one build runs at a time in the app. Listener methods are called on the main thread.
+ */
+public final class Builder {
+    /** Override only what you need. */
+    public interface Listener {
+        default void on_update(String message) {}
+        default void on_build_complete(File apk) {}
+        default void on_build_cancel() {}
+        default void on_build_failed(String reason, Throwable error) {}
+        /** build() was ignored because a build is already running. */
+        default void on_build_refused() {}
+    }
+
+    private final Context context;
+    private final File project_dir;
+    private final BuildManager manager = BuildManager.get();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private volatile Listener listener;
+    /** Raised by each build, so events still queued from an earlier build are dropped. */
+    private volatile int generation;
+
+    private final BuildManager.Listener relay = new BuildManager.Listener() {
+        @Override
+        public void on_update(String message) {
+            post(l -> l.on_update(message));
+        }
+
+        @Override
+        public void on_build_complete(File apk) {
+            post(l -> l.on_build_complete(apk));
+        }
+
+        @Override
+        public void on_build_cancel() {
+            post(Listener::on_build_cancel);
+        }
+
+        @Override
+        public void on_build_failed(String reason, Throwable error) {
+            post(l -> l.on_build_failed(reason, error));
+        }
+    };
+
+    private interface Event {
+        void send(Listener l);
+    }
+
+    /** @param project_dir an absolute path, or a folder name inside files/projects/ */
+    public Builder(Context context, String project_dir) {
+        this.context = context.getApplicationContext();
+        File dir = new File(project_dir);
+        this.project_dir = dir.isAbsolute() ? dir
+                : new File(context.getFilesDir(), "projects/" + project_dir);
+    }
+
+    /** Starts building in the background and returns at once. */
+    public Builder build(boolean androidx) {
+        generation++;
+        boolean started = manager.start(id(),
+                (log, cancel) -> run(androidx, log, cancel), relay);
+        if (!started) post(Listener::on_build_refused);
+        return this;
+    }
+
+    /** @return false if this project is not being built */
+    public boolean cancel() {
+        return manager.cancel(id());
+    }
+
+    /** Whether THIS project is being built. */
+    public boolean is_running() {
+        return manager.is_running(id());
+    }
+
+    /** Whether any project is being built. */
+    public static boolean is_busy() {
+        return BuildManager.get().is_running();
+    }
+
+    /** The project folder of the running or latest build, or null. */
+    public static String latest_project() {
+        return BuildManager.get().owner();
+    }
+
+    /**
+     * If this project is building, or was the latest one built, the log and result are replayed.
+     * Pass null in onDestroy, so the Activity is not kept in memory.
+     */
+    public Builder setListener(Listener l) {
+        listener = l;
+        if (l == null) manager.unlisten(relay);
+        else manager.listen(id(), relay);
+        return this;
+    }
+
+    // ---- internals ----
+
+    private String id() {
+        return project_dir.getAbsolutePath();
+    }
+
+    private void post(Event event) {
+        int posted_for = generation;
+        main.post(() -> {
+            Listener l = listener;
+            if (l != null && posted_for == generation) event.send(l);
+        });
+    }
+
+    /** Prepare the tools and libraries, then run the pipeline. Called on the build thread. */
+    private File run(boolean androidx, Logger log, CancelToken cancel) throws Exception {
+        File root = context.getFilesDir();
+        AssetManager assets = context.getAssets();
+
+        File android_jar = new File(root, "android.jar");
+        long app_updated = context.getPackageManager()
+                .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        if (!android_jar.exists() || android_jar.lastModified() < app_updated) {
+            log.log("Extracting android.jar from assets ...");
+            try {
+                copy_asset(assets, "android.jar", android_jar);
+            } catch (FileNotFoundException e) {
+                throw new IOException("assets/android.jar is missing. Put an SDK android.jar at "
+                        + "app/src/main/assets/android.jar and rebuild PixelX.", e);
+            }
+        }
+        File lambda_stubs = new File(root, "core-lambda-stubs.jar");
+        copy_asset(assets, "core-lambda-stubs.jar", lambda_stubs);
+        File key = new File(root, "testkey.pk8");
+        File cert = new File(root, "testkey.x509.pem");
+        copy_asset(assets, "key/testkey.pk8", key);
+        copy_asset(assets, "key/testkey.x509.pem", cert);
+
+        // AAPT2 was packaged as lib/<abi>/libaapt2.so, Android extracted it for us.
+        File aapt2 = new File(context.getApplicationInfo().nativeLibraryDir, "libaapt2.so");
+        if (!aapt2.exists()) throw new IOException("aapt2 missing for this ABI: " + aapt2);
+
+        Pipeline.Config c = new Pipeline.Config();
+        c.project_dir = project_dir;
+        c.work_dir = new File(root, "work");
+        c.aapt2 = aapt2;
+        c.android_jar = android_jar;
+        c.extra_libs.add(lambda_stubs);
+
+        if (androidx) {
+            // Fresh copy each build, so files from an older PixelX version never linger.
+            File libs_dir = new File(root, "libs");
+            File[] old = libs_dir.listFiles();
+            if (old != null) for (File f : old) {
+                if (!f.delete()) throw new IOException("Could not delete " + f);
+            }
+            String[] names = assets.list("libs/androidx");
+            if (names != null) {
+                for (String name : names) {
+                    cancel.check();
+                    if (!name.endsWith(".aar") && !name.endsWith(".jar")) continue;
+                    File lib = new File(libs_dir, name);
+                    copy_asset(assets, "libs/androidx/" + name, lib);
+                    c.libraries.add(lib);
+                }
+            }
+            if (c.libraries.isEmpty()) throw new IOException("No androidx libraries in assets");
+        }
+        c.signing_key = key;
+        c.signing_cert = cert;
+        c.min_sdk = androidx ? 23 : 21;   // recent androidx needs 23
+        c.target_sdk = 34;
+        c.cancel = cancel;
+        return new Pipeline(c, log).build();
+    }
+
+    static void copy_asset(AssetManager am, String asset_path, File dest) throws IOException {
+        File parent = dest.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("mkdirs " + parent);
+        try (InputStream in = am.open(asset_path); OutputStream out = new FileOutputStream(dest)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+    }
+}

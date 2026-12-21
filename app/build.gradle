@@ -1,0 +1,94 @@
+import javax.inject.Inject
+
+apply plugin: "com.android.application"
+
+// Libraries that apps built ON THE PHONE can use. Gradle downloads them with ALL their
+// dependencies and we ship the .aar/.jar files as assets. They are not part of PixelX's own code.
+def sampleLibsConfig = configurations.create("sampleLibs") {
+    canBeConsumed = false
+    canBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(TargetJvmEnvironment, TargetJvmEnvironment.ANDROID))
+    }
+}
+
+abstract class CollectSampleLibs extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getLibs()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+    @Inject abstract FileSystemOperations getFs()
+
+    @TaskAction
+    void collect() {
+        fs.sync {
+            from(libs)
+            into(outputDir.dir("libs/androidx"))
+        }
+    }
+}
+
+def collectSampleLibs = tasks.register("collectSampleLibs", CollectSampleLibs) {
+    libs.from(sampleLibsConfig)
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(collectSampleLibs) { it.outputDir }
+    }
+}
+
+android {
+    namespace = "pro.pixelx"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "pro.pixelx"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "0.0.1"
+    }
+
+    compileOptions {
+        coreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        // AAPT2 ships as lib/<abi>/libaapt2.so so Android extracts it to nativeLibraryDir,
+        // the one app-owned location that is still allowed to execute files on Android 10+.
+        jniLibs.useLegacyPackaging = true
+        jniLibs.keepDebugSymbols += "**/libaapt2.so"
+        resources.excludes += "license/*"
+        resources.excludes += "META-INF/DEPENDENCIES"
+        resources.pickFirsts += "api_database/*"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    sampleLibs "androidx.appcompat:appcompat:1.8.0"         // for the sample_androidx project
+
+    implementation "androidx.core:core:1.15.0"          // FileProvider for the install intent
+
+    // ---- The compile toolchain, all pure-Java libraries (versions match the AndroidX project) ----
+    implementation "org.eclipse.jdt:ecj:3.26.0"                 // Java source -> .class   (replaces javac)
+    implementation "com.android.tools:r8:9.4.26"                // .class -> .dex          (D8)
+    implementation "com.android.tools.build:apksig:9.4.1"       // v1/v2/v3 APK signing
+
+    // javax.lang.model / javax.annotation.processing / javax.tools (from the JDK's java.compiler module).
+    // Android has none of them, but ECJ's FileSystem class refers to javax.lang.model.SourceVersion
+    // and crashes with NoClassDefFoundError without it.
+    implementation files("libs/javax.jar")
+
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs_nio:2.1.5"
+}

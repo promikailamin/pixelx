@@ -1,0 +1,10 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // Same AGP version as the original AndroidX project.
+        classpath 'com.android.tools.build:gradle:9.4.1'
+    }
+}

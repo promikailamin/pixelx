@@ -1,0 +1,49 @@
+# PixelX
+
+The smallest possible version of the AndroidX / Sketchware-style **on-device build system**:
+an Android app that turns a folder (manifest + res + java) into a signed, installable APK,
+with no JDK, no Gradle and no SDK on the phone.
+
+## Build and run it
+Needs JDK 17 and Android SDK platform 37. First put an `android.jar` at `app/src/main/assets/android.jar`.
+
+    ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+
+Install it, pick a project, tap **Build project**, then **Install built APK**
+(allow "install unknown apps" for PixelX when asked).
+
+## The pipeline (`app/src/main/java/pro/pixelx/pipeline/`)
+| Step | Class | Tool | In -> Out |
+|---|---|---|---|
+| 1 | `Aapt2` | native `aapt2` (`jniLibs/*/libaapt2.so`) | `res/` + manifest -> `res.apk` + `R.java` |
+| 2 | `JavaCompiler` | ECJ (library) | `.java` + `R.java` -> `.class` |
+| 3 | `Dexer` | D8 from the R8 jar (library) | `.class` -> `classes.dex` |
+| 4 | `ApkAssembler` | plain `java.util.zip` | `res.apk` + dex -> aligned unsigned APK |
+| 5 | `Signer` | apksig (library) | -> v1+v2+v3 signed APK |
+
+`Pipeline.java` runs them in order. It has no Android imports, so it also works on a desktop JVM.
+`MainActivity` only copies assets to disk, finds aapt2, calls `Pipeline`, and fires the install intent.
+
+## Where the "missing binaries" come from
+* **aapt2**: copied from the AndroidX repo into `jniLibs/` (renamed `libaapt2.so`). Android extracts it to
+  `nativeLibraryDir`, the one app-owned place that may execute files on Android 10+. (The original app
+  instead extracts it to the cache dir and targets SDK 28 to get around the same rule.)
+* **core-lambda-stubs.jar** (`assets/`, from the AndroidX repo): compile-time stubs for `java.lang.invoke.LambdaMetafactory`, needed by ECJ for any lambda.
+* **android.jar**: not included. Copy one from your SDK (e.g. `$ANDROID_HOME/platforms/android-37/android.jar`)
+  to `app/src/main/assets/android.jar` before building. The app extracts it to its private storage on first build.
+
+  It is a public test key: fine for sideloading, never for publishing.
+
+* **javax.lang.model etc.**: `app/libs/java-compiler-api.jar` holds the JDK's `java.compiler` module classes. Android
+  lacks them and ECJ needs `javax.lang.model.SourceVersion` just to start.
+
+## What was left out vs. AndroidX
+Visual editor and code generator (`yq`), ViewBinding, Kotlin compiler, ProGuard/R8 shrinking, StringFog,
+built-in/local library handling and DEX merging, AAB export, project manager UI.
+
+## Sample project
+`app/src/main/assets/sample/` is the app being compiled (a button with a lambda handler).
+To build something else, replace those files, keeping `AndroidManifest.xml`, `res/`, `java/`.
+
+## Tests
+`tools/test/.../ApkAssemblerCheck.java` verifies the zip copy + 4-byte / 4096-byte alignment with only a JDK.
