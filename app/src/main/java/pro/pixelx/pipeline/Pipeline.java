@@ -81,6 +81,15 @@ public final class Pipeline {
         File res_dir = new File(c.project_dir, "res");
         File java_dir = new File(c.project_dir, "java");
 
+        // The APK's package / versionCode / versionName live in the project's config json
+        // (config.json / build.json / pixelx.json), not in AndroidManifest.xml. Apply them
+        // onto a patched copy of the manifest so aapt2 links the values the project asks for.
+        File manifest_to_link = manifest;
+        ProjectConfig config = ProjectConfig.load(c.project_dir);
+        if (config != null && !config.is_empty()) {
+            manifest_to_link = config.patch_manifest(manifest, new File(new File(c.work_dir, "manifest"), "AndroidManifest.xml"));
+        }
+
         prepare_libs();
 
         // 1. resources
@@ -94,8 +103,8 @@ public final class Pipeline {
             compiled.add(new File(result, "res.zip"));
         }
         String link_key = BuildCache.key(c.aapt2.length(), c.android_jar.length(), c.min_sdk,
-                c.target_sdk, lib_packages, manifest, compiled);
-        File linked = cache.get("link", link_key, 4, tmp -> Aapt2.link(c.aapt2, c.android_jar, manifest,
+                c.target_sdk, lib_packages, manifest_to_link, compiled);
+        File linked = cache.get("link", link_key, 4, tmp -> Aapt2.link(c.aapt2, c.android_jar, manifest_to_link,
                 compiled, lib_packages, new File(tmp, "gen"), new File(tmp, "res.apk"),
                 c.min_sdk, c.target_sdk, log, c.cancel));
         File gen = new File(linked, "gen");

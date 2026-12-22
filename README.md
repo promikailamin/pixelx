@@ -45,5 +45,30 @@ built-in/local library handling and DEX merging, AAB export, project manager UI.
 `app/src/main/assets/sample/` is the app being compiled (a button with a lambda handler).
 To build something else, replace those files, keeping `AndroidManifest.xml`, `res/`, `java/`.
 
+## Project config (`config.json`)
+The APK's `package`, `versionCode` and `versionName` are read from a JSON file in the
+project folder, not from `AndroidManifest.xml`. Put one of these in the project dir:
+
+    config.json        (preferred)
+    build.json
+    pixelx.json
+
+Example `config.json`:
+
+    {
+      "package": "com.example.myapp",
+      "versionCode": 42,
+      "versionName": "2.1.0-beta"
+    }
+
+Every field is optional. PixelX applies them onto a copy of `AndroidManifest.xml`
+before aapt2 links it, so the produced APK uses those values. Projects without a config
+file build exactly as before (the manifest's own values are used).
+
+## Caches
+Each project gets its own build+cache folder under `files/work/<project>/` (the
+`BuildCache` lives at `files/work/<project>/cache`), so projects never share or invalidate
+each other's cached resources, linked manifest, or dex.
+
 ## Tests
 `tools/test/.../ApkAssemblerCheck.java` verifies the zip copy + 4-byte / 4096-byte alignment with only a JDK.
