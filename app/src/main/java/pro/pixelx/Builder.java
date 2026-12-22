@@ -169,7 +169,7 @@ public final class Builder {
         Pipeline.Config c = new Pipeline.Config();
         c.project_dir = project_dir;
         // One work + cache folder per project, so projects never share cached build steps.
-        c.work_dir = new File(root, "work", project_dir.getName());
+        c.work_dir = new File(new File(root, "work"), project_dir.getName());
         c.aapt2 = aapt2;
         c.android_jar = android_jar;
         c.extra_libs.add(lambda_stubs);

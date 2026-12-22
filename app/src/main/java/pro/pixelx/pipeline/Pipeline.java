@@ -84,10 +84,13 @@ public final class Pipeline {
         // The APK's package / versionCode / versionName live in the project's config json
         // (config.json / build.json / pixelx.json), not in AndroidManifest.xml. Apply them
         // onto a patched copy of the manifest so aapt2 links the values the project asks for.
-        File manifest_to_link = manifest;
+        File manifest_to_link;
         ProjectConfig config = ProjectConfig.load(c.project_dir);
         if (config != null && !config.is_empty()) {
-            manifest_to_link = config.patch_manifest(manifest, new File(new File(c.work_dir, "manifest"), "AndroidManifest.xml"));
+            manifest_to_link = config.patch_manifest(manifest,
+                    new File(new File(c.work_dir, "manifest"), "AndroidManifest.xml"));
+        } else {
+            manifest_to_link = manifest;
         }
 
         prepare_libs();
