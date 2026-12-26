@@ -1,0 +1,875 @@
+package pro.pixelx.editor;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.text.InputType;
+import android.view.*;
+import android.view.inputmethod.*;
+import android.widget.OverScroller;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+
+/** Custom editor view: two-axis panning, pinch zoom, fixed gutter, no wrapping. */
+public class CodeView extends View {
+    public interface Listener { void onChanged(); }
+    public Listener listener;
+    public boolean modified;
+    private final ArrayList<String> lines = new ArrayList<>();
+    private int[] states = new int[1];
+    private int lang, row, col, composing;
+    private float sx, sy, size, widest;
+    private boolean dirty = true;
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final OverScroller scroller;
+    private final GestureDetector gestures;
+    private final ScaleGestureDetector zoom;
+    private final ArrayDeque<Object[]> undo = new ArrayDeque<>();
+    private final float dp;
+    private final ConnectorEngine connector;
+    private final IdentEngine ident = new IdentEngine();
+    private final ProjectIndex index = new ProjectIndex();
+    private java.util.List<ProjectIndex.Sym> items = new ArrayList<>();
+    private String hint, workDir, file;
+    private final android.graphics.RectF popup = new android.graphics.RectF();
+    private boolean onPopup;
+    private int[] pair;            // {openRow, openCol, closeRow, closeCol}
+    private boolean dragging, moved, sel, picking;
+    private int sr, sc;            // selection anchor; (row, col) is the other end
+    private long lastTap;
+    private ActionMode menu;
+    private final Runnable hold = new Runnable() { @Override public void run() { holdCursor(); } };
+    private float dragX, dragY;
+    private float grabX, grabY, downX, downY;
+
+    public CodeView(Context ctx) {
+        super(ctx);
+        connector = new ConnectorEngine(ctx.getSharedPreferences("connector", Context.MODE_PRIVATE));
+        dp = getResources().getDisplayMetrics().density;
+        p.setTypeface(Typeface.MONOSPACE);
+        setSize(14 * dp);
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        lines.add("");
+        scroller = new OverScroller(ctx);
+        gestures = new GestureDetector(ctx, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { scroller.forceFinished(true); return true; }
+            @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+                sx += dx; sy += dy; clamp(); invalidate(); if (menu != null) menu.invalidateContentRect(); return true;
+            }
+            @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                scroller.fling((int) sx, (int) sy, (int) -vx, (int) -vy, 0, (int) maxX(), 0, (int) maxY());
+                postInvalidateOnAnimation(); return true;
+            }
+            @Override public boolean onSingleTapUp(MotionEvent e) { tap(e.getX(), e.getY()); return true; }
+            @Override public void onLongPress(MotionEvent e) {
+                requestFocus();
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                closeMenu();
+                dragging = picking = true;
+                moved = false;
+                downX = e.getX(); downY = e.getY();
+                grabX = grabY = 0;
+                selectWord(downX, downY);
+            }
+        });
+        zoom = new ScaleGestureDetector(ctx, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                float old = size;
+                setSize(Math.max(8 * dp, Math.min(40 * dp, size * d.getScaleFactor())));
+                float k = size / old;
+                sx = (sx + d.getFocusX()) * k - d.getFocusX();
+                sy = (sy + d.getFocusY()) * k - d.getFocusY();
+                clamp(); invalidate(); return true;
+            }
+        });
+        zoom.setQuickScaleEnabled(false);
+    }
+
+    private void setSize(float s) { size = s; p.setTextSize(s); dirty = true; }
+    private float lh() { return size * 1.45f; }
+    private float gutter() { return p.measureText("0") * (String.valueOf(lines.size()).length() + 2); }
+
+    /** x offset of every char boundary; tabs jump to the next multiple of 4 columns. */
+    private float[] xs(String s) {
+        float cw = p.measureText("M");
+        float[] x = new float[s.length() + 1];
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            float w = cw;
+            if (ch == '\t') w = (((int) (x[i] / cw + 0.01f)) / 4 + 1) * 4 * cw - x[i];
+            else if (Character.isHighSurrogate(ch) && i + 1 < s.length()) w = p.measureText(s, i, i + 2);
+            else if (Character.isLowSurrogate(ch)) w = 0;
+            else if (ch > 127) w = p.measureText(s, i, i + 1);
+            x[i + 1] = x[i] + w;
+        }
+        return x;
+    }
+
+    private void analyze() {
+        if (!dirty) return;
+        states = new int[lines.size()];
+        widest = 0;
+        int st = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            String s = lines.get(i);
+            states[i] = st;
+            st = Highlighter.scan(s, lang, st, new int[s.length()]);
+            float[] x = xs(s);
+            widest = Math.max(widest, x[s.length()]);
+        }
+        dirty = false;
+    }
+
+    private float maxX() { analyze(); return Math.max(0, gutter() + widest - getWidth() / 2f); }
+    private float maxY() { return Math.max(0, (lines.size() - 1) * lh()); }
+    private void clamp() { sx = Math.max(0, Math.min(sx, maxX())); sy = Math.max(0, Math.min(sy, maxY())); }
+
+    @Override protected void onDraw(Canvas g) {
+        analyze();
+        g.drawColor(Theme.BG);
+        float lh = lh(), gw = gutter(), cw = p.measureText("M"), base = (lh - p.ascent() - p.descent()) / 2;
+        int first = (int) (sy / lh), last = Math.min(lines.size() - 1, (int) ((sy + getHeight()) / lh));
+        p.setColor(Theme.LINE);
+        g.drawRect(0, row * lh - sy, getWidth(), (row + 1) * lh - sy, p);
+        if (hasSel()) {
+            int[] q = range();
+            p.setColor(Theme.SELECT);
+            for (int i = Math.max(first, q[0]); i <= Math.min(last, q[2]); i++) {
+                float[] x = xs(lines.get(i));
+                float a = i == q[0] ? x[q[1]] : 0, b = i == q[2] ? x[q[3]] : x[x.length - 1] + cw / 2;
+                g.drawRect(gw - sx + a, i * lh - sy, gw - sx + b, (i + 1) * lh - sy, p);
+            }
+        }
+        g.save();
+        g.clipRect(gw, 0, getWidth(), getHeight());
+        if (pair != null) { mark(g, pair[0], pair[1], gw, lh); mark(g, pair[2], pair[3], gw, lh); }
+        for (int i = first; i <= last; i++) {
+            String s = lines.get(i);
+            int[] c = new int[s.length()];
+            Highlighter.scan(s, lang, states[i], c);
+            float[] x = xs(s);
+            float left = gw - sx, y = i * lh - sy;
+            p.setColor(Theme.DOT);
+            for (int k = 0; k < s.length() && (s.charAt(k) == ' ' || s.charAt(k) == '\t'); k++)
+                if (s.charAt(k) == ' ') g.drawCircle(left + x[k] + cw / 2, y + lh / 2, size * 0.07f, p);
+            for (int a = 0, b; a < s.length(); a = b) {
+                b = a + 1;
+                if (s.charAt(a) == '\t') continue;
+                while (b < s.length() && c[b] == c[a] && s.charAt(b) != '\t' && s.charAt(b - 1) < 128 && s.charAt(b) < 128) b++;
+                if (Character.isHighSurrogate(s.charAt(a)) && b < s.length()) b++;
+                if (left + x[b] < 0 || left + x[a] > getWidth()) continue;
+                p.setColor(c[a]);
+                g.drawText(s, a, b, left + x[a], y + base, p);
+            }
+            if (i == row && !(dragging && moved && !picking) && !hasSel()) {
+                p.setColor(Theme.CURSOR);
+                g.drawRect(left + x[col], y + 2, left + x[col] + 2 * dp, y + lh - 2, p);
+                p.setColor(Theme.STATUS);
+                g.drawCircle(left + x[col] + dp, y + lh + 6 * dp, 7 * dp, p);
+            }
+        }
+        if (hasSel()) {
+            p.setColor(Theme.STATUS);
+            int[] q = range();
+            for (int i = 0; i < 4; i += 2)
+                g.drawCircle(gw - sx + xs(lines.get(q[i]))[q[i + 1]], (q[i] + 1) * lh - sy + 6 * dp, 8 * dp, p);
+        }
+        if (dragging && moved && !picking) {
+            int[] t = target(dragX, dragY);       // faint mark: where it will land
+            float x = gw - sx + xs(lines.get(t[0]))[t[1]], y = t[0] * lh - sy;
+            p.setColor(Theme.GHOST);
+            g.drawRect(x, y + 2, x + 2 * dp, y + lh - 2, p);
+            p.setColor(Theme.CURSOR);             // the cursor itself follows the finger
+            g.drawRect(dragX - dp, dragY - lh / 2, dragX + dp, dragY + lh / 2, p);
+            p.setColor(Theme.STATUS);
+            g.drawCircle(dragX, dragY + lh / 2 + 6 * dp, 7 * dp, p);
+        }
+        drawHints(g, gw, lh, base);
+        g.restore();
+        if (pair != null && pair[2] > pair[0]) {
+            float lx = gw - cw / 2, a = pair[0] * lh - sy + lh / 2, z = pair[2] * lh - sy + lh / 2;
+            p.setColor(Theme.SCOPE);
+            p.setStrokeWidth(1.5f * dp);
+            g.drawLine(lx, a, lx, z, p);
+            g.drawLine(lx, a, gw, a, p);
+            g.drawLine(lx, z, gw, z, p);
+        }
+        for (int i = first; i <= last; i++) {
+            p.setColor(i == row ? Theme.GUTTER_ACTIVE : Theme.GUTTER);
+            String num = String.valueOf(i + 1);
+            g.drawText(num, gw - cw - p.measureText(num), i * lh - sy + base, p);
+        }
+    }
+
+    @Override public void computeScroll() {
+        if (scroller.computeScrollOffset()) { sx = scroller.getCurrX(); sy = scroller.getCurrY(); postInvalidateOnAnimation(); }
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) onPopup = !items.isEmpty() && popup.contains(e.getX(), e.getY());
+        if (onPopup) {
+            int i = (int) ((e.getY() - popup.top) / lh());
+            if (action == MotionEvent.ACTION_UP && popup.contains(e.getX(), e.getY()) && i < items.size()) accept(items.get(i));
+            return true;
+        }
+        if (action == MotionEvent.ACTION_DOWN && (grabHandle(e.getX(), e.getY()) || !hasSel() && onCursor(e.getX(), e.getY()))) {
+            scroller.forceFinished(true);
+            closeMenu();
+            dragging = true;
+            moved = false;
+            downX = e.getX(); downY = e.getY();
+            grabX = gutter() - sx + xs(lines.get(row))[col] - downX;
+            grabY = row * lh() - sy + lh() / 2 - downY;
+            if (!picking) postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+            return true;
+        }
+        if (dragging) {
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (!moved && Math.hypot(e.getX() - downX, e.getY() - downY) > 6 * dp) {
+                    moved = true;
+                    removeCallbacks(hold);
+                }
+                if (!moved) return true;
+                float tx = e.getX() + grabX, ty = e.getY() + grabY;
+                if (picking) {                      // extend the selection, scrolling at the edges
+                    if (ty > getHeight() - lh()) sy += lh() / 2;
+                    if (ty < lh()) sy -= lh() / 2;
+                    if (tx > getWidth() - 24 * dp) sx += 12 * dp;
+                    if (tx < gutter() + 24 * dp) sx -= 12 * dp;
+                    clamp();
+                    int[] t = target(tx, ty);
+                    row = t[0]; col = t[1];
+                    notifyChanged();
+                } else {
+                    dragX = Math.max(gutter(), Math.min(getWidth() - 1, tx));
+                    dragY = Math.max(0, Math.min(getHeight() - 1, ty));
+                    invalidate();
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(hold);
+                dragging = false;
+                boolean up = action == MotionEvent.ACTION_UP, tapped = up && !moved && !picking;
+                if (moved && !picking) {
+                    int[] t = target(dragX, dragY);
+                    row = t[0]; col = t[1]; composing = 0; sel = false;
+                    notifyChanged();
+                }
+                requestFocus();
+                InputMethodManager im = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                im.restartInput(this);
+                if (tapped) {
+                    im.showSoftInput(this, 0);
+                    if (e.getEventTime() - lastTap < 400) selectWord(downX + grabX, downY + grabY);   // double tap
+                    lastTap = e.getEventTime();
+                    showMenu();
+                }
+                if (picking) { picking = false; if (up) showMenu(); }
+                invalidate();
+            }
+            return true;
+        }
+        zoom.onTouchEvent(e);
+        if (e.getPointerCount() > 1) {
+            MotionEvent cancel = MotionEvent.obtain(e);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            gestures.onTouchEvent(cancel);
+            cancel.recycle();
+        } else if (!zoom.isInProgress()) gestures.onTouchEvent(e);
+        return true;
+    }
+
+    private void tap(float tx, float ty) {
+        requestFocus();
+        sel = false;
+        closeMenu();
+        lastTap = android.os.SystemClock.uptimeMillis();
+        row = Math.max(0, Math.min(lines.size() - 1, (int) ((ty + sy) / lh())));
+        String s = lines.get(row);
+        float[] x = xs(s);
+        float target = tx + sx - gutter();
+        col = 0;
+        while (col < s.length() && (x[col] + x[col + 1]) / 2 < target) col++;
+        InputMethodManager im = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        composing = 0;
+        im.restartInput(this);
+        im.showSoftInput(this, 0);
+        notifyChanged();
+    }
+
+    private void notifyChanged() {
+        items.clear();
+        hint = null;
+        findPair();
+        if (listener != null) listener.onChanged();
+        invalidate();
+    }
+
+    /** Bracket left of the cursor wins, otherwise the one on its right. */
+    private void findPair() {
+        pair = null;
+        if (hasSel()) return;
+        for (int k = col - 1; k <= col && pair == null; k++) {
+            int[] m = ConnectorEngine.partner(lines, lang, row, k);
+            if (m == null) continue;
+            boolean forward = m[0] > row || m[0] == row && m[1] > k;
+            pair = forward ? new int[]{row, k, m[0], m[1]} : new int[]{m[0], m[1], row, k};
+        }
+    }
+
+    private void mark(Canvas g, int r, int c, float gw, float lh) {
+        float[] x = xs(lines.get(r));
+        float left = gw - sx + x[c], right = gw - sx + x[c + 1], top = r * lh - sy;
+        p.setColor(Theme.MATCH);
+        g.drawRect(left, top + 2, right, top + lh - 2, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp);
+        p.setColor(Theme.MATCH_BORDER);
+        g.drawRect(left, top + 2, right, top + lh - 2, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private boolean onCursor(float tx, float ty) {
+        float x = gutter() - sx + xs(lines.get(row))[col], top = row * lh() - sy;
+        return x >= gutter() && Math.abs(tx - x) < 22 * dp && ty > top - 6 * dp && ty < top + lh() + 28 * dp;
+    }
+
+    /** Nearest {row, col} to a screen point. */
+    private int[] target(float tx, float ty) {
+        float lh = lh();
+        int r = Math.max(0, Math.min(lines.size() - 1, (int) ((ty + sy) / lh)));
+        String s = lines.get(r);
+        float[] x = xs(s);
+        float target = tx + sx - gutter();
+        int c = 0;
+        while (c < s.length() && (x[c] + x[c + 1]) / 2 < target) c++;
+        return new int[]{r, c};
+    }
+
+    private void reveal() {
+        if (getWidth() == 0) return;
+        float lh = lh(), x = xs(lines.get(row))[col], view = getWidth() - gutter() - 24 * dp;
+        if (row * lh < sy) sy = row * lh;
+        if ((row + 1) * lh > sy + getHeight()) sy = (row + 1) * lh - getHeight();
+        if (x < sx) sx = x;
+        if (x > sx + view) sx = x - view;
+        analyze(); clamp();
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { if (!dragging) reveal(); }
+
+    private void save() {
+        if (undo.size() >= 100) undo.removeFirst();
+        undo.addLast(new Object[]{getText(), row, col});
+    }
+
+    private void edited() { dirty = true; modified = true; reveal(); notifyChanged(); }
+
+    /** Replaces "before" chars left of the cursor with text (may contain newlines). */
+    private void replace(int before, int after, String text) {
+        save();
+        closeMenu();
+        if (hasSel()) {
+            int[] q = range();
+            String tail = lines.get(q[2]).substring(q[3]);
+            lines.set(q[0], lines.get(q[0]).substring(0, q[1]) + tail);
+            for (int i = q[2]; i > q[0]; i--) lines.remove(i);
+            row = q[0];
+            col = q[1];
+            before = after = 0;
+        }
+        sel = false;
+        String s = lines.get(row);
+        int start = Math.max(0, col - before);
+        String tail = s.substring(col + after);
+        String[] parts = (s.substring(0, start) + text).split("\n", -1);
+        lines.set(row, parts[0]);
+        for (int i = 1; i < parts.length; i++) lines.add(++row, parts[i]);
+        col = lines.get(row).length();
+        lines.set(row, lines.get(row) + tail);
+        edited();
+    }
+
+    /** Indexes every .java file below this folder for completion and hints. */
+    public void setWorkDir(String path) { workDir = path; rescan(); }
+    public String getWorkDir() { return workDir; }
+    public void rescan() { if (workDir != null) index.scan(workDir); }
+    public void setFile(String path) { file = path; }
+
+    public void insert(String t) { type(t); suggest(); }
+
+    private void suggest() {
+        items.clear();
+        hint = null;
+        if (lang == Highlighter.JAVA && !hasSel() && !ConnectorEngine.at(lines, row, col, lang).inText()) {
+            String head = lines.get(row).substring(0, col);
+            items = index.complete(lines, row, head, file);
+            hint = index.signature(lines, head, file);
+        }
+        invalidate();
+    }
+
+    private String prefix() {
+        String s = lines.get(row);
+        int a = col;
+        while (a > 0 && wordChar(s.charAt(a - 1))) a--;
+        return s.substring(a, col);
+    }
+
+    private void accept(ProjectIndex.Sym s) {
+        boolean call = s.kind == 'm';
+        replace(prefix().length(), 0, s.name + (call ? "()" : ""));
+        if (call && !s.detail.endsWith("()")) col--;
+        if (s.fqcn != null) addImport(s.fqcn);
+        reveal();
+        notifyChanged();
+        suggest();
+    }
+
+    /** Adds "import x;" after the last import or the package line, unless it is not needed. */
+    private void addImport(String full) {
+        String pkg = full.substring(0, full.lastIndexOf('.'));
+        if (pkg.equals("java.lang") || lines.get(row).trim().startsWith("import ")) return;
+        int at = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            String s = lines.get(i).trim();
+            if (s.equals("import " + full + ";") || s.equals("import " + pkg + ".*;") || s.equals("package " + pkg + ";")) return;
+            // another class already imported under this name: leave it alone
+            if (s.startsWith("import ") && s.endsWith(full.substring(full.lastIndexOf('.')) + ";")) return;
+            if (s.startsWith("import ") || s.startsWith("package ")) at = i;
+        }
+        lines.add(at + 1, "import " + full + ";");
+        if (at < row) row++;
+        dirty = true;           // same undo step as the completion that caused it
+    }
+
+    /** Ghost text, parameter hint and the suggestion list. */
+    private void drawHints(Canvas g, float gw, float lh, float base) {
+        popup.setEmpty();
+        float cx = gw - sx + xs(lines.get(row))[col], y = row * lh - sy;
+        if (!items.isEmpty() && col == lines.get(row).length()) {
+            p.setColor(Theme.GHOST);
+            g.drawText(items.get(0).name.substring(prefix().length()), cx + 3 * dp, y + base, p);
+        }
+        float wide = 0;
+        for (ProjectIndex.Sym s : items) wide = Math.max(wide, p.measureText(s.kind + "  " + s.detail));
+        if (!items.isEmpty()) {
+            float w = Math.min(getWidth() - gw, wide + 16 * dp), h = items.size() * lh;
+            float left = Math.max(gw, Math.min(cx, getWidth() - w)), top = y + lh + 18 * dp;
+            if (top + h > getHeight()) top = Math.max(0, y - h - (hint == null ? 0 : lh));
+            popup.set(left, top, left + w, top + h);
+            p.setColor(Theme.BAR);
+            g.drawRect(popup, p);
+            g.save();
+            g.clipRect(popup);
+            for (int i = 0; i < items.size(); i++) {
+                ProjectIndex.Sym s = items.get(i);
+                p.setColor(s.kind == 'c' ? Theme.TYPE : s.kind == 'm' ? Theme.FUNC : Theme.ATTR);
+                g.drawText(s.kind + "  " + s.detail, left + 8 * dp, top + i * lh + base, p);
+            }
+            g.restore();
+        }
+        if (hint != null) {
+            float w = p.measureText(hint) + 16 * dp, left = Math.max(gw, Math.min(cx, getWidth() - w)), top = Math.max(0, y - lh);
+            p.setColor(Theme.BAR);
+            g.drawRect(left, top, left + w, top + lh, p);
+            p.setColor(Theme.TEXT);
+            g.drawText(hint, left + 8 * dp, top + base, p);
+        }
+    }
+
+    private void type(String t) {
+        sel = hasSel();      // drop a collapsed selection before editing
+        if (hasSel() || t.length() != 1) { replace(0, 0, t); return; }
+        char c = t.charAt(0);
+        if (c == '\n') { newLine(); return; }
+        String s = lines.get(row), head = s.substring(0, col);
+        boolean blank = head.trim().isEmpty();
+        if (blank && c != ' ' && c != '\t') ident.observe(row, head);
+        boolean block = c == '}' && lang != Highlighter.XML || c == ']' && lang == Highlighter.JSON;
+        if (block && s.trim().isEmpty() && wrapEmptyBlock(c)) return;
+        if (blank && lang != Highlighter.XML && ConnectorEngine.CLOSE.indexOf(c) >= 0) {
+            // jump to an existing closer on the next line instead of duplicating it
+            int n = row + 1;
+            while (n < lines.size() && lines.get(n).trim().isEmpty()) n++;
+            if (s.trim().isEmpty() && n < lines.size() && lines.get(n).trim().startsWith(t)) {
+                ConnectorEngine.Action a = connector.type(lines, n, IdentEngine.lead(lines.get(n)).length(), lang, c);
+                if (a.insert == null) {
+                    save();
+                    int gone = n - row;
+                    for (int i = 0; i < gone; i++) lines.remove(row);
+                    col = IdentEngine.lead(lines.get(row)).length() + 1;
+                    edited();
+                    return;
+                }
+            }
+        }
+        ConnectorEngine.Action a = connector.type(lines, row, col, lang, c);
+        if (a.insert == null) { col++; reveal(); notifyChanged(); return; }
+        if (blank && lang != Highlighter.XML && ConnectorEngine.CLOSE.indexOf(c) >= 0) {
+            replace(col, 0, ident.closer(lines, row, col, lang) + t);
+            return;
+        }
+        replace(0, 0, a.insert);
+        if (a.back > 0) {
+            col -= a.back;
+            connector.remember(row, col, lines.get(row));
+            reveal(); notifyChanged();
+        }
+    }
+
+    private void newLine() {
+        String s = lines.get(row), head = s.substring(0, col), tail = s.substring(col);
+        String indent = ident.enter(lines, row, col, lang);
+        int eat = tail.length() - tail.replaceFirst("^[ \t]+", "").length();
+        String h = head.trim(), rest = tail.trim();
+        char last = h.isEmpty() ? 0 : h.charAt(h.length() - 1);
+        int kind = ConnectorEngine.OPEN.indexOf(last);
+        boolean split = kind >= 0 && !rest.isEmpty() && rest.charAt(0) == ConnectorEngine.CLOSE.charAt(kind)
+                || lang == Highlighter.XML && last == '>' && rest.startsWith("</");
+        if (!split) { replace(0, eat, "\n" + indent); return; }
+        replace(0, eat, "\n" + indent + "\n" + IdentEngine.lead(head));
+        row--;
+        col = indent.length();
+        reveal(); notifyChanged();
+    }
+
+    private void backspace() { erase(); suggest(); }
+
+    private void erase() {
+        sel = hasSel();      // drop a collapsed selection before editing
+        if (hasSel()) { replace(0, 0, ""); return; }
+        String s = lines.get(row);
+        int[] m = col > 0 ? ConnectorEngine.partner(lines, lang, row, col - 1) : null;
+        if (connector.removesPair(lines, row, col, lang)) replace(1, 1, "");
+        else if (m != null) removeBoth(m[0], m[1]);
+        else if (col > 0 && s.substring(0, col).matches(" +")) {
+            int step = Math.max(1, ident.unit().length());
+            replace((col - 1) % step + 1, 0, "");
+        } else if (col > 0) {
+            replace(col > 1 && Character.isSurrogatePair(s.charAt(col - 2), s.charAt(col - 1)) ? 2 : 1, 0, "");
+        } else if (row > 0) {
+            save();
+            lines.remove(row--);
+            col = lines.get(row).length();
+            lines.set(row, lines.get(row) + s);
+            edited();
+        }
+    }
+
+    /** Deletes the bracket left of the cursor and its partner as one undo step. */
+    private void removeBoth(int r, int c) {
+        save();
+        int mine = col - 1;
+        if (r == row) {
+            StringBuilder b = new StringBuilder(lines.get(row));
+            b.deleteCharAt(Math.max(c, mine));
+            b.deleteCharAt(Math.min(c, mine));
+            lines.set(row, b.toString());
+            col = c < mine ? mine - 1 : mine;
+        } else {
+            int top = Math.min(r, row), bottom = Math.max(r, row);
+            String first = lines.get(top).trim(), last = lines.get(bottom).trim();
+            if (first.endsWith("{") && last.startsWith("}") || first.endsWith("[") && last.startsWith("]")) {
+                // move the body by its real depth, so it lines up with the block even if the unit differs
+                int base = IdentEngine.lead(lines.get(bottom)).length(), step = Integer.MAX_VALUE;
+                for (int i = top + 1; i < bottom; i++)
+                    if (!lines.get(i).trim().isEmpty()) step = Math.min(step, IdentEngine.lead(lines.get(i)).length() - base);
+                for (int i = top + 1; step > 0 && i < bottom; i++)
+                    if (!lines.get(i).trim().isEmpty()) lines.set(i, lines.get(i).substring(Math.min(step, IdentEngine.lead(lines.get(i)).length())));
+            }
+            String s = lines.get(row);
+            lines.set(row, s.substring(0, mine) + s.substring(col));
+            col = mine;
+            String other = new StringBuilder(lines.get(r)).deleteCharAt(c).toString();
+            if (other.trim().isEmpty() || lang == Highlighter.JSON && other.trim().equals(",")) {       // don't leave an empty line behind
+                lines.remove(r);
+                if (r < row) row--;
+            } else lines.set(r, other.replaceFirst("[ \t]+$", ""));
+        }
+        edited();
+    }
+
+    /** A closer typed below an empty "{}" or "[]" moves that block's closer here and indents the lines between. */
+    private boolean wrapEmptyBlock(char close) {
+        char open = close == '}' ? '{' : '[';
+        if (ConnectorEngine.balance(lines, lang, open) != 0) return false;
+        analyze();
+        String empty = "" + open + close;
+        int depth = 0, lastContent = -1;
+        for (int r = row - 1; r >= 0; r--) {
+            String line = lines.get(r);
+            String code = new String(new ConnectorEngine.Lex(line, states[r], lang).code);
+            int at = code.lastIndexOf(empty);
+            String suffix = at < 0 ? "" : code.substring(at + 2).trim();
+            if (depth == 0 && at >= 0 && (suffix.isEmpty() || suffix.equals(",") || suffix.equals(";"))) {
+                if (lastContent < 0) return false;
+                save();
+                if (lang == Highlighter.JSON) {      // the comma belongs after the block, only if a sibling follows
+                    int n = row + 1;
+                    while (n < lines.size() && lines.get(n).trim().isEmpty()) n++;
+                    String next = n < lines.size() ? lines.get(n).trim() : "";
+                    suffix = next.isEmpty() || next.startsWith("}") || next.startsWith("]") ? "" : ",";
+                    lines.set(lastContent, lines.get(lastContent).replaceFirst(",\\s*$", ""));
+                }
+                lines.set(r, line.substring(0, at + 1));
+                for (int i = r + 1; i < row; i++)
+                    if (!lines.get(i).trim().isEmpty()) lines.set(i, ident.unit() + lines.get(i));
+                lines.set(row, IdentEngine.lead(line) + close + suffix);
+                col = IdentEngine.lead(line).length() + 1;
+                edited();
+                return true;
+            }
+            for (int k = code.length() - 1; k >= 0; k--) {
+                if (ConnectorEngine.CLOSE.indexOf(code.charAt(k)) >= 0) depth++;
+                else if (ConnectorEngine.OPEN.indexOf(code.charAt(k)) >= 0 && --depth < 0) return false;
+            }
+            if (lastContent < 0 && !line.trim().isEmpty()) lastContent = r;
+        }
+        return false;
+    }
+
+    public void selectAll() {
+        sel = true;
+        sr = sc = composing = 0;
+        row = lines.size() - 1;
+        col = lines.get(row).length();
+        notifyChanged();
+    }
+
+    private boolean hasSel() { return sel && (sr != row || sc != col) && sr < lines.size() && sc <= lines.get(sr).length(); }
+
+    /** {startRow, startCol, endRow, endCol} */
+    private int[] range() {
+        return sr < row || sr == row && sc < col ? new int[]{sr, sc, row, col} : new int[]{row, col, sr, sc};
+    }
+
+    private String selected() {
+        int[] q = range();
+        if (q[0] == q[2]) return lines.get(q[0]).substring(q[1], q[3]);
+        StringBuilder b = new StringBuilder(lines.get(q[0]).substring(q[1]));
+        for (int i = q[0] + 1; i < q[2]; i++) b.append('\n').append(lines.get(i));
+        return b.append('\n').append(lines.get(q[2]), 0, q[3]).toString();
+    }
+
+    private static boolean wordChar(char c) { return Character.isLetterOrDigit(c) || c == '_' || c == '$'; }
+
+    private void selectWord(float tx, float ty) {
+        int[] t = target(tx, ty);
+        String s = lines.get(t[0]);
+        int a = t[1], b = t[1];
+        while (a > 0 && wordChar(s.charAt(a - 1))) a--;
+        while (b < s.length() && wordChar(s.charAt(b))) b++;
+        if (a == b && b < s.length()) b = s.offsetByCodePoints(b, 1);
+        row = sr = t[0];
+        sc = a;
+        col = b;
+        sel = a != b;
+        composing = 0;
+        notifyChanged();
+    }
+
+    private void holdCursor() {
+        if (!dragging || moved) return;
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        picking = true;
+        selectWord(downX + grabX, downY + grabY);
+        grabX = grabY = 0;
+    }
+
+    /** Starts dragging a selection handle: the grabbed end becomes (row, col). */
+    private boolean grabHandle(float tx, float ty) {
+        if (!hasSel()) return false;
+        int[] q = range();
+        for (int i = 2; i >= 0; i -= 2) {
+            float x = gutter() - sx + xs(lines.get(q[i]))[q[i + 1]], y = (q[i] + 1) * lh() - sy + 6 * dp;
+            if (Math.hypot(tx - x, ty - y) > 24 * dp) continue;
+            sr = q[2 - i]; sc = q[3 - i];
+            row = q[i]; col = q[i + 1];
+            picking = true;
+            return true;
+        }
+        return false;
+    }
+
+    private void closeMenu() { if (menu != null) menu.finish(); }
+
+    /** The stock floating Cut / Copy / Paste / Select all toolbar. */
+    private void showMenu() {
+        closeMenu();
+        menu = startActionMode(new ActionMode.Callback2() {
+            @Override public boolean onCreateActionMode(ActionMode mode, Menu m) {
+                if (hasSel()) {
+                    m.add(0, android.R.id.cut, 0, android.R.string.cut);
+                    m.add(0, android.R.id.copy, 1, android.R.string.copy);
+                }
+                if (clipboard().hasPrimaryClip()) m.add(0, android.R.id.paste, 2, android.R.string.paste);
+                m.add(0, android.R.id.selectAll, 3, android.R.string.selectAll);
+                return true;
+            }
+            @Override public boolean onPrepareActionMode(ActionMode mode, Menu m) { return false; }
+            @Override public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                int id = item.getItemId();
+                command(id);
+                mode.finish();
+                if (id == android.R.id.selectAll) post(() -> showMenu());
+                return true;
+            }
+            @Override public void onDestroyActionMode(ActionMode mode) { if (menu == mode) menu = null; }
+            @Override public void onGetContentRect(ActionMode mode, View view, Rect out) {
+                int[] q = hasSel() ? range() : new int[]{row, col, row, col};
+                int top = (int) Math.max(0, Math.min(getHeight(), q[0] * lh() - sy));
+                int bottom = (int) Math.max(top, Math.min(getHeight(), (q[2] + 1) * lh() - sy + 20 * dp));
+                int x = (int) Math.max(0, Math.min(getWidth(), gutter() - sx + xs(lines.get(q[0]))[q[1]]));
+                out.set(x, top, x + 1, bottom);
+            }
+        }, ActionMode.TYPE_FLOATING);
+    }
+
+    private android.content.ClipboardManager clipboard() {
+        return (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+    }
+
+    /** Copies the selection, or the current line when nothing is selected. */
+    public void copy() {
+        String text = hasSel() ? selected() : lines.get(row) + "\n";
+        clipboard().setPrimaryClip(android.content.ClipData.newPlainText("code", text));
+    }
+
+    public void cut() {
+        copy();
+        composing = 0;
+        if (hasSel()) { replace(0, 0, ""); return; }
+        save();
+        lines.remove(row);
+        if (lines.isEmpty()) lines.add("");
+        row = Math.min(row, lines.size() - 1);
+        col = 0;
+        edited();
+    }
+
+    public void paste() {
+        android.content.ClipData clip = clipboard().getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return;
+        composing = 0;
+        replace(0, 0, clip.getItemAt(0).coerceToText(getContext()).toString().replace("\r\n", "\n"));
+    }
+
+    private boolean command(int id) {
+        if (id == android.R.id.selectAll) selectAll();
+        else if (id == android.R.id.copy) copy();
+        else if (id == android.R.id.cut) cut();
+        else if (id == android.R.id.paste) paste();
+        else return false;
+        return true;
+    }
+
+    public void undo() {
+        Object[] u = undo.pollLast();
+        if (u == null) return;
+        fill((String) u[0]);
+        row = (Integer) u[1]; col = (Integer) u[2];
+        composing = 0;
+        edited();
+    }
+
+    private void fill(String text) {
+        sel = false;
+        lines.clear();
+        for (String s : text.split("\n", -1)) lines.add(s);
+        dirty = true;
+    }
+
+    public void load(String text, int language) {
+        lang = language;
+        fill(text);
+        ident.detect(lines);
+        file = null;
+        row = col = composing = 0; sx = sy = 0;
+        modified = false;
+        undo.clear();
+        notifyChanged();
+    }
+
+    public String getText() { return String.join("\n", lines); }
+
+    /** Cursor position as a character offset into {@link #getText()}. */
+    public int cursorOffset() {
+        int offset = col;
+        for (int i = 0; i < row; i++) offset += lines.get(i).length() + 1;
+        return offset;
+    }
+
+    /** Replaces the whole text (used by the formatter) as one undoable edit. */
+    public void replaceAll(String text, int cursor) {
+        save();
+        closeMenu();
+        fill(text);
+        composing = 0;
+        row = 0;
+        int left = Math.max(0, cursor);
+        while (row < lines.size() - 1 && left > lines.get(row).length()) left -= lines.get(row++).length() + 1;
+        col = Math.min(left, lines.get(row).length());
+        edited();
+    }
+    public String position() { return "Ln " + (row + 1) + ", Col " + (col + 1) + "  " + ident.scope(lines, row, lang); }
+    public void indent() {
+        if (items.isEmpty()) insert(ident.unit());
+        else accept(items.get(0));
+    }
+
+    @Override public boolean onKeyDown(int key, KeyEvent e) {
+        composing = 0;
+        if (e.isCtrlPressed()) {
+            int id = key == KeyEvent.KEYCODE_A ? android.R.id.selectAll : key == KeyEvent.KEYCODE_C ? android.R.id.copy
+                    : key == KeyEvent.KEYCODE_X ? android.R.id.cut : key == KeyEvent.KEYCODE_V ? android.R.id.paste : 0;
+            if (command(id)) return true;
+        }
+        if (key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (!e.isShiftPressed()) sel = false;          // Shift + arrows selects
+            else if (!sel) { sel = true; sr = row; sc = col; }
+        }
+        String s = lines.get(row);
+        if (key == KeyEvent.KEYCODE_DEL) backspace();
+        else if (key == KeyEvent.KEYCODE_ENTER) insert("\n");
+        else if (key == KeyEvent.KEYCODE_TAB) { indent(); return true; }
+        else if (key == KeyEvent.KEYCODE_DPAD_LEFT) { if (col > 0) col = s.offsetByCodePoints(col, -1); }
+        else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) { if (col < s.length()) col = s.offsetByCodePoints(col, 1); }
+        else if (key == KeyEvent.KEYCODE_DPAD_UP) { row = Math.max(0, row - 1); col = Math.min(col, lines.get(row).length()); }
+        else if (key == KeyEvent.KEYCODE_DPAD_DOWN) { row = Math.min(lines.size() - 1, row + 1); col = Math.min(col, lines.get(row).length()); }
+        else if (e.getUnicodeChar() != 0 && !e.isCtrlPressed()) insert(new String(Character.toChars(e.getUnicodeChar())));
+        else return super.onKeyDown(key, e);
+        reveal(); notifyChanged();
+        if (key == KeyEvent.KEYCODE_DEL || e.getUnicodeChar() != 0 && key != KeyEvent.KEYCODE_ENTER) suggest();
+        return true;
+    }
+
+    @Override public boolean onCheckIsTextEditor() { return true; }
+
+    @Override public InputConnection onCreateInputConnection(EditorInfo out) {
+        out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
+        out.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+        return new BaseInputConnection(this, false) {
+            @Override public boolean commitText(CharSequence t, int cursor) {
+                if (composing > 0) replace(composing, 0, t.toString());
+                else insert(t.toString());
+                composing = 0; suggest(); return true;
+            }
+            @Override public boolean setComposingText(CharSequence t, int cursor) {
+                replace(composing, 0, t.toString());
+                composing = t.length(); suggest(); return true;
+            }
+            @Override public boolean performContextMenuAction(int id) { return command(id); }
+            @Override public CharSequence getSelectedText(int flags) { return hasSel() ? selected() : null; }
+            @Override public boolean finishComposingText() { composing = 0; return true; }
+            @Override public boolean deleteSurroundingText(int before, int after) {
+                for (int i = 0; i < before; i++) backspace();
+                return true;
+            }
+        };
+    }
+}

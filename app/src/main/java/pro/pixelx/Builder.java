@@ -1,6 +1,7 @@
 package pro.pixelx;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,6 +12,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import pro.pixelx.pipeline.BuildManager;
 import pro.pixelx.pipeline.CancelToken;
@@ -21,7 +26,7 @@ import pro.pixelx.pipeline.Pipeline;
  * Builds one project into a signed APK, from any Activity or Service.
  *
  * <pre>
- *   Builder b = new Builder(context, "sample").build(true);   // true = with androidx
+ *   Builder b = new Builder(context, "My App").build(true);   // true = with androidx
  *   b.setListener(new Builder.Listener() {
  *       &#64;Override public void on_build_complete(File apk) { ... }
  *   });
@@ -143,18 +148,7 @@ public final class Builder {
         File root = context.getFilesDir();
         AssetManager assets = context.getAssets();
 
-        File android_jar = new File(root, "android.jar");
-        long app_updated = context.getPackageManager()
-                .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
-        if (!android_jar.exists() || android_jar.lastModified() < app_updated) {
-            log.log("Extracting android.jar from assets ...");
-            try {
-                copy_asset(assets, "android.jar", android_jar);
-            } catch (FileNotFoundException e) {
-                throw new IOException("assets/android.jar is missing. Put an SDK android.jar at "
-                        + "app/src/main/assets/android.jar and rebuild PixelX.", e);
-            }
-        }
+        File android_jar = android_jar(context, log);
         File lambda_stubs = new File(root, "core-lambda-stubs.jar");
         copy_asset(assets, "core-lambda-stubs.jar", lambda_stubs);
         File key = new File(root, "testkey.pk8");
@@ -199,6 +193,71 @@ public final class Builder {
         c.target_sdk = 34;
         c.cancel = cancel;
         return new Pipeline(c, log).build();
+    }
+
+    /** android.jar as a file, extracted from the APK on first use. Also used by code completion. */
+    public static synchronized File android_jar(Context context, Logger log) throws Exception {
+        File jar = new File(context.getFilesDir(), "android.jar");
+        long app_updated = context.getPackageManager()
+                .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        if (!jar.exists() || jar.lastModified() < app_updated) {
+            log.log("Extracting android.jar from assets ...");
+            File tmp = new File(context.getFilesDir(), "android.jar.tmp");
+            try {
+                copy_asset(context.getAssets(), "android.jar", tmp);
+            } catch (FileNotFoundException e) {
+                throw new IOException("assets/android.jar is missing. Put an SDK android.jar at "
+                        + "app/src/main/assets/android.jar and rebuild PixelX.", e);
+            }
+            if (!tmp.renameTo(jar)) throw new IOException("Could not create " + jar);
+        }
+        return jar;
+    }
+
+    /** The classes of the bundled androidx libraries, as jars for code completion. */
+    public static synchronized List<File> androidx_jars(Context context) throws IOException {
+        AssetManager assets = context.getAssets();
+        File dir = new File(context.getFilesDir(), "completion");
+        long app_updated;
+        try {
+            app_updated = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IOException(e);
+        }
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("mkdirs " + dir);
+        List<File> jars = new ArrayList<>();
+        String[] names = assets.list("libs/androidx");
+        if (names == null) return jars;
+        for (String name : names) {
+            if (!name.endsWith(".aar") && !name.endsWith(".jar")) continue;
+            File jar = new File(dir, name + ".jar");
+            if (!jar.exists() || jar.lastModified() < app_updated) {
+                File tmp = new File(dir, "tmp");
+                if (name.endsWith(".jar")) {
+                    copy_asset(assets, "libs/androidx/" + name, tmp);
+                } else if (!classes_of_aar(assets.open("libs/androidx/" + name), tmp)) {
+                    continue;                   // resources only
+                }
+                if (!tmp.renameTo(jar)) throw new IOException("Could not create " + jar);
+            }
+            jars.add(jar);
+        }
+        return jars;
+    }
+
+    private static boolean classes_of_aar(InputStream aar, File to) throws IOException {
+        try (ZipInputStream zip = new ZipInputStream(aar)) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (!e.getName().equals("classes.jar")) continue;
+                try (OutputStream out = new FileOutputStream(to)) {
+                    byte[] buf = new byte[64 * 1024];
+                    for (int n; (n = zip.read(buf)) > 0; ) out.write(buf, 0, n);
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     static void copy_asset(AssetManager am, String asset_path, File dest) throws IOException {

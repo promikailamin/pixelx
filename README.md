@@ -9,8 +9,21 @@ Needs JDK 17 and Android SDK platform 37. First put an `android.jar` at `app/src
 
     ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 
-Install it, pick a project, tap **Build project**, then **Install built APK**
-(allow "install unknown apps" for PixelX when asked).
+GitHub Actions builds a release APK signed with your own key, taken from the repository secrets
+`PIXELX_KEYSTORE_BASE64` (the keystore file in base64, key alias `pixelx`) and
+`PIXELX_KEYSTORE_PASSWORD`. Never commit the keystore.
+
+Install it, tap **+** to create a project (app name + package name), edit it, tap the run
+button, then **Install** (allow "install unknown apps" for PixelX when asked).
+
+## The app
+* **Projects**: create and delete. Each lives in `files/projects/<name>/`.
+* **Files**: project tree; new, rename and delete files and folders.
+* **Editor**: `pro.pixelx.editor` (syntax colours, completion including classes and members from `android.jar`, tabs, undo) with the Java/Kotlin/XML
+  formatter from `codeformatter`. Its self-test is in `tools/test/codeformatter/`.
+* **Build**: log, cancel, install, AndroidX switch.
+
+The UI is plain Android views written in Java (`pro.pixelx.ui`), with no UI library.
 
 ## The pipeline (`app/src/main/java/pro/pixelx/pipeline/`)
 | Step | Class | Tool | In -> Out |
@@ -22,7 +35,7 @@ Install it, pick a project, tap **Build project**, then **Install built APK**
 | 5 | `Signer` | apksig (library) | -> v1+v2+v3 signed APK |
 
 `Pipeline.java` runs them in order. It has no Android imports, so it also works on a desktop JVM.
-`MainActivity` only copies assets to disk, finds aapt2, calls `Pipeline`, and fires the install intent.
+`Builder` copies assets to disk, finds aapt2 and calls `Pipeline`; `MainActivity` fires the install intent.
 
 ## Where the "missing binaries" come from
 * **aapt2**: copied from the AndroidX repo into `jniLibs/` (renamed `libaapt2.so`). Android extracts it to
@@ -41,9 +54,9 @@ Install it, pick a project, tap **Build project**, then **Install built APK**
 Visual editor and code generator (`yq`), ViewBinding, Kotlin compiler, ProGuard/R8 shrinking, StringFog,
 built-in/local library handling and DEX merging, AAB export, project manager UI.
 
-## Sample project
-`app/src/main/assets/sample/` is the app being compiled (a button with a lambda handler).
-To build something else, replace those files, keeping `AndroidManifest.xml`, `res/`, `java/`.
+## New projects
+`pro.pixelx.project.Projects` writes a Java template: `AndroidManifest.xml`, `config.json`,
+`java/<package>/MainActivity.java`, `res/layout/activity_main.xml`, `res/values/strings.xml`.
 
 ## Project config (`config.json`)
 The APK's `package`, `versionCode` and `versionName` are read from a JSON file in the

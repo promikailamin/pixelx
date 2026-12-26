@@ -66,16 +66,33 @@ android {
         resources.pickFirsts += "api_database/*"
     }
 
+    // The release key is never in the repository. GitHub Actions passes it in from secrets.
+    def keystore = System.getenv("PIXELX_KEYSTORE")
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+                keyAlias = "pixelx"
+                keyPassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = false
-            signingConfig = signingConfigs.debug
+            signingConfig = keystore ? signingConfigs.release : signingConfigs.debug
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
     }
 }
 
 dependencies {
-    sampleLibs "androidx.appcompat:appcompat:1.8.0"         // for the sample_androidx project
+    sampleLibs "androidx.appcompat:appcompat:1.8.0"         // for projects that turn AndroidX on
 
     implementation "androidx.core:core:1.15.0"          // FileProvider for the install intent
 
