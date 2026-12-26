@@ -18,7 +18,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -161,26 +164,96 @@ final class Ui {
         return e;
     }
 
-    /** A sheet at the bottom of the screen with a title and the given content. */
+    /** A bottom sheet with side margins, a fading scrim and a slide up/down animation. */
     Dialog sheet(String title, View content) {
-        Dialog d = new Dialog(context);
+        final SheetDialog d = new SheetDialog(context);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = column();
         box.setPadding(dp(20), dp(20), dp(20), dp(20));
         box.setBackground(round(surface, 28));
+        box.setClickable(true);
         TextView head = label(title, 19, text);
         head.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         head.setPadding(0, 0, 0, dp(16));
         box.addView(head);
         box.addView(content, size(MATCH, WRAP));
-        d.setContentView(box);
+
+        FrameLayout root = new FrameLayout(context);
+        View scrim = new View(context);
+        scrim.setBackgroundColor(0x80000000);
+        scrim.setAlpha(0f);
+        scrim.setOnClickListener(v -> d.dismiss());
+        root.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
+        sheetParams.setMargins(dp(16), 0, dp(16), 0);
+        root.addView(box, sheetParams);
+
+        d.scrim = scrim;
+        d.sheet = box;
+        d.setContentView(root);
         Window w = d.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setLayout(MATCH, WRAP);
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        w.setDimAmount(0f);
+        w.setWindowAnimations(0);
+        w.setLayout(MATCH, MATCH);
         w.setGravity(Gravity.BOTTOM);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+
+        box.setVisibility(View.INVISIBLE);
+        box.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if (bottom - top == 0) return;
+                box.removeOnLayoutChangeListener(this);
+                if (d.closing) return;
+                box.setTranslationY(box.getHeight());
+                box.setVisibility(View.VISIBLE);
+                box.animate().translationY(0f)
+                        .setDuration(320)
+                        .setInterpolator(new PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+                        .start();
+                scrim.animate().alpha(1f)
+                        .setDuration(260)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+            }
+        });
         d.show();
         return d;
+    }
+
+    /** Slides down before removing the dialog window; the scrim fades at the same time. */
+    private static final class SheetDialog extends Dialog {
+        View scrim, sheet;
+        boolean closing;
+
+        SheetDialog(Activity context) {
+            super(context);
+        }
+
+        @Override
+        public void dismiss() {
+            if (closing) return;
+            if (!isShowing() || sheet == null || sheet.getHeight() == 0) {
+                super.dismiss();
+                return;
+            }
+            closing = true;
+            sheet.animate().translationY(sheet.getHeight())
+                    .setDuration(240)
+                    .setInterpolator(new PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
+                    .withEndAction(this::finishDismiss)
+                    .start();
+            scrim.animate().alpha(0f)
+                    .setDuration(200)
+                    .start();
+        }
+
+        private void finishDismiss() {
+            if (isShowing()) super.dismiss();
+        }
     }
 
     /** Cancel + confirm. The dialog stays open when {@code confirm} returns false. */
