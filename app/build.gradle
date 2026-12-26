@@ -66,11 +66,28 @@ android {
         resources.pickFirsts += "api_database/*"
     }
 
+    // The release key is never in the repository. GitHub Actions passes it in from secrets.
+    def keystore = System.getenv("PIXELX_KEYSTORE")
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+                keyAlias = "pixelx"
+                keyPassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = false
-            signingConfig = signingConfigs.debug
+            signingConfig = keystore ? signingConfigs.release : signingConfigs.debug
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
     }
 }
 

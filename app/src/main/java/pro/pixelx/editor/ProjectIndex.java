@@ -24,6 +24,7 @@ final class ProjectIndex {
 
     private volatile List<Sym> project = new ArrayList<>();
     private volatile Map<String, String> parents = new HashMap<>();
+    private volatile boolean androidx;
 
     /** All files the editor can open; only the .java ones are indexed. */
     static List<File> sourceFiles(File dir) {
@@ -45,6 +46,9 @@ final class ProjectIndex {
 
     /** Scans in the background so typing never waits. */
     void scan(String path) {
+        // The work folder is <project>/java; the switch lives in the project's config.json.
+        File folder = new File(path).getParentFile();
+        androidx = folder != null && pro.pixelx.project.Projects.usesAndroidx(folder);
         new Thread(() -> {
             List<Sym> all = new ArrayList<>();
             Map<String, String> up = new HashMap<>();
@@ -134,7 +138,7 @@ final class ProjectIndex {
                 projectClasses.add(type);
             AndroidIndex android = AndroidIndex.get();
             if (type == null || android == null) return null;
-            return android.resolve(type, imports, wildcards);
+            return android.resolve(type, imports, wildcards, androidx);
         }
     }
 
@@ -238,7 +242,7 @@ final class ProjectIndex {
         Matcher m = IMPORTING.matcher(head);
         if (m.find()) {
             if (android != null && !(m.group(1) + m.group(2)).isEmpty())
-                for (String n : android.below(m.group(1), m.group(2), LIMIT + 1))
+                for (String n : android.below(m.group(1), m.group(2), LIMIT + 1, androidx))
                     if (!n.equals(m.group(2))) found.add(new Sym('c', n, n, "", n, "android", false));
             return limit(found);
         }
@@ -260,9 +264,9 @@ final class ProjectIndex {
             for (Sym s : members(c, type, matches, statics[0] ? Boolean.TRUE : null))
                 if (seen.add(s.name)) found.add(s);
             if (statics[0] && android != null) {       // nested classes, as in AlertDialog.Builder
-                String full = android.resolve(type, c.imports, c.wildcards);
+                String full = android.resolve(type, c.imports, c.wildcards, androidx);
                 if (full != null)
-                    for (String n : android.below(full + ".", prefix, LIMIT))
+                    for (String n : android.below(full + ".", prefix, LIMIT, androidx))
                         if (seen.add(n)) found.add(new Sym('c', n, n, type, n, "android", true));
             }
             if (found.size() > LIMIT) found.sort(Comparator.comparingInt(s -> s.name.length()));
@@ -271,7 +275,7 @@ final class ProjectIndex {
                 if (matches.test(s.name) && (s.file.isEmpty() || s.kind == 'c') && seen.add(s.name)) found.add(s);
             if (Character.isUpperCase(prefix.charAt(0))) {
                 if (android != null && prefix.length() >= 2)
-                    for (String full : android.classesStarting(prefix, 40)) {
+                    for (String full : android.classesStarting(prefix, 40, androidx)) {
                         String n = full.substring(full.lastIndexOf('.') + 1);
                         // an exact name stays listed, so tapping it can add the import
                         if (seen.add(n)) {

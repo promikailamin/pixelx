@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         Context app = getApplicationContext();
         new Thread(() -> {
             try {
-                AndroidIndex.load(Builder.android_jar(app, line -> {}));
+                AndroidIndex.load(Builder.android_jar(app, line -> {}), Builder.androidx_jars(app));
             } catch (Exception e) {
                 Log.e("PixelX", "No Android code suggestions", e);
             }

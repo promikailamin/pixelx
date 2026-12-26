@@ -9,6 +9,10 @@ Needs JDK 17 and Android SDK platform 37. First put an `android.jar` at `app/src
 
     ./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 
+GitHub Actions builds a release APK signed with your own key, taken from the repository secrets
+`PIXELX_KEYSTORE_BASE64` (the keystore file in base64, key alias `pixelx`) and
+`PIXELX_KEYSTORE_PASSWORD`. Never commit the keystore.
+
 Install it, tap **+** to create a project (app name + package name), edit it, tap the run
 button, then **Install** (allow "install unknown apps" for PixelX when asked).
 

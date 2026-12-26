@@ -38,9 +38,18 @@ public final class AndroidIndex {
         final List<Member> members = new ArrayList<>();
     }
 
-    private final ZipFile jar;
-    /** Full dotted name (nested classes as Outer.Inner) to jar entry. */
-    private final TreeMap<String, String> classes = new TreeMap<>();
+    private static final class Location {
+        final ZipFile jar;
+        final String entry;
+
+        Location(ZipFile jar, String entry) {
+            this.jar = jar;
+            this.entry = entry;
+        }
+    }
+
+    /** Full dotted name (nested classes as Outer.Inner) to where its class file is. */
+    private final TreeMap<String, Location> classes = new TreeMap<>();
     /** Simple name ("Builder") and nested name ("AlertDialog.Builder") to full names. */
     private final TreeMap<String, List<String>> simple = new TreeMap<>();
     private final Map<String, Clazz> parsed = new HashMap<>();
@@ -51,24 +60,37 @@ public final class AndroidIndex {
         return instance;
     }
 
-    /** Reads the class list. Call it off the main thread; later calls do nothing. */
-    public static synchronized void load(File androidJar) throws IOException {
-        if (instance == null) instance = new AndroidIndex(androidJar);
+    /**
+     * Reads the class lists. Call it off the main thread; later calls do nothing.
+     * From the library jars only androidx classes are listed.
+     */
+    public static synchronized void load(File androidJar, List<File> libraryJars) throws IOException {
+        if (instance == null) instance = new AndroidIndex(androidJar, libraryJars);
     }
 
-    private AndroidIndex(File file) throws IOException {
-        jar = new ZipFile(file);
+    private AndroidIndex(File androidJar, List<File> libraryJars) throws IOException {
+        list(androidJar, "");
+        for (File lib : libraryJars) list(lib, "androidx/");
+    }
+
+    private void list(File file, String only) throws IOException {
+        ZipFile jar = new ZipFile(file);
         for (Enumeration<? extends ZipEntry> e = jar.entries(); e.hasMoreElements(); ) {
             String entry = e.nextElement().getName();
-            if (!entry.endsWith(".class") || entry.matches(".*\\$\\d.*")) continue;
+            if (!entry.startsWith(only) || !entry.endsWith(".class") || entry.matches(".*\\$\\d.*")) continue;
             String path = entry.substring(0, entry.length() - 6);
             String full = path.replace('/', '.').replace('$', '.');
-            classes.put(full, entry);
+            if (classes.put(full, new Location(jar, entry)) != null) continue;
             String name = path.substring(path.lastIndexOf('/') + 1).replace('$', '.');
             add(name, full);
             int dot = name.lastIndexOf('.');
             if (dot >= 0) add(name.substring(dot + 1), full);
         }
+    }
+
+    /** androidx classes exist only for projects that turn AndroidX on. */
+    private static boolean visible(String full, boolean androidx) {
+        return androidx || !full.startsWith("androidx.");
     }
 
     private void add(String name, String full) {
@@ -83,12 +105,12 @@ public final class AndroidIndex {
     }
 
     /** Full names of top-level classes whose simple name starts with the prefix, likeliest first. */
-    List<String> classesStarting(String prefix, int limit) {
+    List<String> classesStarting(String prefix, int limit, boolean androidx) {
         List<String> out = new ArrayList<>();
         for (Map.Entry<String, List<String>> e : simple.tailMap(prefix).entrySet()) {
             if (!e.getKey().startsWith(prefix)) break;
             if (e.getKey().indexOf('.') >= 0) continue;
-            for (String full : e.getValue()) if (full.endsWith("." + e.getKey())) out.add(full);
+            for (String full : e.getValue()) if (full.endsWith("." + e.getKey()) && visible(full, androidx)) out.add(full);
         }
         out.sort((a, b) -> {
             String x = a.substring(a.lastIndexOf('.') + 1), y = b.substring(b.lastIndexOf('.') + 1);
@@ -101,11 +123,12 @@ public final class AndroidIndex {
     }
 
     /** Next package or class names below "a.b." that start with the prefix, for import lines. */
-    List<String> below(String parent, String prefix, int limit) {
+    List<String> below(String parent, String prefix, int limit, boolean androidx) {
         Set<String> out = new LinkedHashSet<>();
         String from = parent + prefix;
         for (String full : classes.tailMap(from).keySet()) {
             if (!full.startsWith(from) || out.size() >= limit) break;
+            if (!visible(full, androidx)) continue;
             int dot = full.indexOf('.', parent.length());
             out.add(full.substring(parent.length(), dot < 0 ? full.length() : dot));
         }
@@ -113,16 +136,18 @@ public final class AndroidIndex {
     }
 
     /** The full name a simple name most likely means, given the file's imports. */
-    String resolve(String name, Map<String, String> imports, List<String> wildcards) {
-        if (classes.containsKey(name)) return name;
+    String resolve(String name, Map<String, String> imports, List<String> wildcards, boolean androidx) {
+        if (classes.containsKey(name)) return visible(name, androidx) ? name : null;
         int dot = name.indexOf('.');
         String head = dot < 0 ? name : name.substring(0, dot), tail = dot < 0 ? "" : name.substring(dot);
         String imported = imports.get(head);
         if (imported != null) return classes.containsKey(imported + tail) ? imported + tail : null;
         for (String pkg : wildcards) if (classes.containsKey(pkg + "." + name)) return pkg + "." + name;
         if (classes.containsKey("java.lang." + name)) return "java.lang." + name;
-        List<String> found = simple.get(name);
-        if (found == null) return null;
+        List<String> found = new ArrayList<>();
+        for (String full : simple.getOrDefault(name, Collections.emptyList()))
+            if (visible(full, androidx)) found.add(full);
+        if (found.isEmpty()) return null;
         return Collections.min(found, (a, b) -> Integer.compare(rank(a), rank(b)));
     }
 
@@ -145,9 +170,9 @@ public final class AndroidIndex {
     private synchronized Clazz parse(String full) {
         if (parsed.containsKey(full)) return parsed.get(full);
         Clazz c = null;
-        String entry = classes.get(full);
-        if (entry != null) {
-            try (InputStream in = jar.getInputStream(jar.getEntry(entry))) {
+        Location at = classes.get(full);
+        if (at != null) {
+            try (InputStream in = at.jar.getInputStream(at.jar.getEntry(at.entry))) {
                 c = read(new DataInputStream(new java.io.BufferedInputStream(in)));
             } catch (IOException | RuntimeException e) {
                 c = null;                       // unreadable class: no suggestions for it

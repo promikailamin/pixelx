@@ -181,6 +181,7 @@ final class Workspace implements Builder.Listener {
                 }
             }
         }
+        for (Tab tab : tabs) tab.view.rescan();        // the AndroidX switch may have changed
         screen.tabsChanged();
     }
 

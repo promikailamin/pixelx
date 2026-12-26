@@ -1,6 +1,7 @@
 package pro.pixelx;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,6 +12,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import pro.pixelx.pipeline.BuildManager;
 import pro.pixelx.pipeline.CancelToken;
@@ -207,6 +212,52 @@ public final class Builder {
             if (!tmp.renameTo(jar)) throw new IOException("Could not create " + jar);
         }
         return jar;
+    }
+
+    /** The classes of the bundled androidx libraries, as jars for code completion. */
+    public static synchronized List<File> androidx_jars(Context context) throws IOException {
+        AssetManager assets = context.getAssets();
+        File dir = new File(context.getFilesDir(), "completion");
+        long app_updated;
+        try {
+            app_updated = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IOException(e);
+        }
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("mkdirs " + dir);
+        List<File> jars = new ArrayList<>();
+        String[] names = assets.list("libs/androidx");
+        if (names == null) return jars;
+        for (String name : names) {
+            if (!name.endsWith(".aar") && !name.endsWith(".jar")) continue;
+            File jar = new File(dir, name + ".jar");
+            if (!jar.exists() || jar.lastModified() < app_updated) {
+                File tmp = new File(dir, "tmp");
+                if (name.endsWith(".jar")) {
+                    copy_asset(assets, "libs/androidx/" + name, tmp);
+                } else if (!classes_of_aar(assets.open("libs/androidx/" + name), tmp)) {
+                    continue;                   // resources only
+                }
+                if (!tmp.renameTo(jar)) throw new IOException("Could not create " + jar);
+            }
+            jars.add(jar);
+        }
+        return jars;
+    }
+
+    private static boolean classes_of_aar(InputStream aar, File to) throws IOException {
+        try (ZipInputStream zip = new ZipInputStream(aar)) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (!e.getName().equals("classes.jar")) continue;
+                try (OutputStream out = new FileOutputStream(to)) {
+                    byte[] buf = new byte[64 * 1024];
+                    for (int n; (n = zip.read(buf)) > 0; ) out.write(buf, 0, n);
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     static void copy_asset(AssetManager am, String asset_path, File dest) throws IOException {
