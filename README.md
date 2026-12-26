@@ -19,7 +19,7 @@ button, then **Install** (allow "install unknown apps" for PixelX when asked).
   formatter from `codeformatter`. Its self-test is in `tools/test/codeformatter/`.
 * **Build**: log, cancel, install, AndroidX switch.
 
-The UI is Jetpack Compose with [Miuix](https://github.com/compose-miuix-ui/miuix) 0.9.4.
+The UI is plain Android views written in Java (`pro.pixelx.ui`), with no UI library.
 
 ## The pipeline (`app/src/main/java/pro/pixelx/pipeline/`)
 | Step | Class | Tool | In -> Out |

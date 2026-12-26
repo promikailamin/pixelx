@@ -1,0 +1,212 @@
+package pro.pixelx.ui;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** The whole look of the app: colours and a few small view builders. No UI library. */
+final class Ui {
+    static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+    final Activity context;
+    final boolean dark;
+    final int background, surface, field, text, subtle, accent, danger;
+
+    Ui(Activity context) {
+        this.context = context;
+        dark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        background = dark ? 0xFF000000 : 0xFFF5F5F7;
+        surface = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
+        field = dark ? 0xFF2C2C2E : 0xFFEDEDF0;
+        text = dark ? 0xFFF2F2F2 : 0xFF111111;
+        subtle = dark ? 0xFF98989F : 0xFF77777F;
+        accent = 0xFF3482FF;
+        danger = 0xFFE5484D;
+    }
+
+    int dp(int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    GradientDrawable round(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    /** A rounded background with a touch ripple. Pass 0 as color for a transparent one. */
+    Drawable touch(int color, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x22000000),
+                color == 0 ? null : round(color, radius), round(Color.WHITE, radius));
+    }
+
+    LinearLayout column() {
+        LinearLayout l = new LinearLayout(context);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    LinearLayout row() {
+        LinearLayout l = new LinearLayout(context);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    static LinearLayout.LayoutParams size(int width, int height) {
+        return new LinearLayout.LayoutParams(width, height);
+    }
+
+    static LinearLayout.LayoutParams weighted(int width, int height) {
+        return new LinearLayout.LayoutParams(width, height, 1f);
+    }
+
+    LinearLayout.LayoutParams margins(LinearLayout.LayoutParams p, int left, int top, int right, int bottom) {
+        p.setMargins(dp(left), dp(top), dp(right), dp(bottom));
+        return p;
+    }
+
+    TextView label(String value, int sp, int color) {
+        TextView t = new TextView(context);
+        t.setText(value);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        return t;
+    }
+
+    TextView line(String value, int sp, int color) {
+        TextView t = label(value, sp, color);
+        t.setSingleLine();
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    TextView button(String value, boolean primary, Runnable click) {
+        TextView t = label(value, 16, primary ? Color.WHITE : text);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(48));
+        t.setPadding(dp(16), dp(8), dp(16), dp(8));
+        t.setBackground(touch(primary ? accent : field, 14));
+        t.setOnClickListener(v -> click.run());
+        return t;
+    }
+
+    static void enable(View v, boolean on) {
+        v.setEnabled(on);
+        v.setAlpha(on ? 1f : 0.4f);
+    }
+
+    /** A small text action for toolbars. */
+    TextView key(String value, Runnable click) {
+        TextView t = label(value, 14, accent);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(44));
+        t.setMinHeight(dp(44));
+        t.setPadding(dp(12), 0, dp(12), 0);
+        t.setBackground(touch(0, 10));
+        t.setOnClickListener(v -> click.run());
+        return t;
+    }
+
+    ImageView icon(int drawable, int color, String description) {
+        ImageView i = new ImageView(context);
+        i.setImageResource(drawable);
+        i.setImageTintList(ColorStateList.valueOf(color));
+        i.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        i.setContentDescription(description);
+        return i;
+    }
+
+    ImageView iconButton(int drawable, String description, Runnable click) {
+        ImageView i = icon(drawable, text, description);
+        i.setPadding(dp(12), dp(12), dp(12), dp(12));
+        i.setBackground(touch(0, 24));
+        i.setOnClickListener(v -> click.run());
+        return i;
+    }
+
+    EditText input(String hint, String value) {
+        EditText e = new EditText(context);
+        e.setHint(hint);
+        e.setText(value);
+        e.setSingleLine();
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        e.setTextSize(16);
+        e.setTextColor(text);
+        e.setHintTextColor(subtle);
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        e.setBackground(round(field, 12));
+        return e;
+    }
+
+    /** A sheet at the bottom of the screen with a title and the given content. */
+    Dialog sheet(String title, View content) {
+        Dialog d = new Dialog(context);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(20), dp(20), dp(20));
+        box.setBackground(round(surface, 28));
+        TextView head = label(title, 19, text);
+        head.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        head.setPadding(0, 0, 0, dp(16));
+        box.addView(head);
+        box.addView(content, size(MATCH, WRAP));
+        d.setContentView(box);
+        Window w = d.getWindow();
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setLayout(MATCH, WRAP);
+        w.setGravity(Gravity.BOTTOM);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        d.show();
+        return d;
+    }
+
+    /** Cancel + confirm. The dialog stays open when {@code confirm} returns false. */
+    View buttons(Dialog[] dialog, String confirmText, java.util.function.BooleanSupplier confirm) {
+        LinearLayout row = row();
+        row.addView(button("Cancel", false, () -> dialog[0].dismiss()), weighted(0, WRAP));
+        row.addView(button(confirmText, true, () -> {
+            if (confirm.getAsBoolean()) dialog[0].dismiss();
+        }), margins(weighted(0, WRAP), 12, 0, 0, 0));
+        return row;
+    }
+
+    void confirm(String title, String summary, String action, Runnable run) {
+        Dialog[] d = new Dialog[1];
+        LinearLayout box = column();
+        TextView t = label(summary, 15, subtle);
+        t.setPadding(0, 0, 0, dp(16));
+        box.addView(t);
+        box.addView(buttons(d, action, () -> {
+            run.run();
+            return true;
+        }));
+        d[0] = sheet(title, box);
+    }
+
+    static void toast(Context c, String message) {
+        android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_LONG).show();
+    }
+}
