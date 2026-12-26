@@ -86,7 +86,7 @@ dependencies {
     implementation "androidx.core:core:1.15.0"          // FileProvider for the install intent
 
     // ---- UI: Jetpack Compose with the Miuix component library
-    implementation "androidx.activity:activity-compose:1.11.0"
+    implementation "androidx.activity:activity-compose:1.13.0"
     implementation "top.yukonga.miuix.kmp:miuix-ui-android:0.9.4"
     implementation "top.yukonga.miuix.kmp:miuix-preference-android:0.9.4"
     implementation "top.yukonga.miuix.kmp:miuix-icons-android:0.9.4"
