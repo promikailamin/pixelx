@@ -6,5 +6,8 @@ buildscript {
     dependencies {
         // Same AGP version as the original AndroidX project.
         classpath 'com.android.tools.build:gradle:9.4.1'
+        // Same Kotlin version Miuix 0.9.4 is built with.
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.4.20'
     }
 }

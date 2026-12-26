@@ -1,6 +1,8 @@
 import javax.inject.Inject
 
 apply plugin: "com.android.application"
+// Kotlin itself is built into AGP 9; only the Compose compiler plugin is added.
+apply plugin: "org.jetbrains.kotlin.plugin.compose"
 
 // Libraries that apps built ON THE PHONE can use. Gradle downloads them with ALL their
 // dependencies and we ship the .aar/.jar files as assets. They are not part of PixelX's own code.
@@ -56,6 +58,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        compose = true
+    }
+
     packaging {
         // AAPT2 ships as lib/<abi>/libaapt2.so so Android extracts it to nativeLibraryDir,
         // the one app-owned location that is still allowed to execute files on Android 10+.
@@ -75,9 +81,15 @@ android {
 }
 
 dependencies {
-    sampleLibs "androidx.appcompat:appcompat:1.8.0"         // for the sample_androidx project
+    sampleLibs "androidx.appcompat:appcompat:1.8.0"         // for projects that turn AndroidX on
 
     implementation "androidx.core:core:1.15.0"          // FileProvider for the install intent
+
+    // ---- UI: Jetpack Compose with the Miuix component library
+    implementation "androidx.activity:activity-compose:1.11.0"
+    implementation "top.yukonga.miuix.kmp:miuix-ui-android:0.9.4"
+    implementation "top.yukonga.miuix.kmp:miuix-preference-android:0.9.4"
+    implementation "top.yukonga.miuix.kmp:miuix-icons-android:0.9.4"
 
     // ---- The compile toolchain, all pure-Java libraries shipped as local jars
     // in app/libs/ so the project builds offline without Maven downloads.

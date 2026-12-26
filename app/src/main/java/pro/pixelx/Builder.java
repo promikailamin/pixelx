@@ -21,7 +21,7 @@ import pro.pixelx.pipeline.Pipeline;
  * Builds one project into a signed APK, from any Activity or Service.
  *
  * <pre>
- *   Builder b = new Builder(context, "sample").build(true);   // true = with androidx
+ *   Builder b = new Builder(context, "My App").build(true);   // true = with androidx
  *   b.setListener(new Builder.Listener() {
  *       &#64;Override public void on_build_complete(File apk) { ... }
  *   });
