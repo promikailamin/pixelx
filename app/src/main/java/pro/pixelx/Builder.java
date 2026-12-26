@@ -143,18 +143,7 @@ public final class Builder {
         File root = context.getFilesDir();
         AssetManager assets = context.getAssets();
 
-        File android_jar = new File(root, "android.jar");
-        long app_updated = context.getPackageManager()
-                .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
-        if (!android_jar.exists() || android_jar.lastModified() < app_updated) {
-            log.log("Extracting android.jar from assets ...");
-            try {
-                copy_asset(assets, "android.jar", android_jar);
-            } catch (FileNotFoundException e) {
-                throw new IOException("assets/android.jar is missing. Put an SDK android.jar at "
-                        + "app/src/main/assets/android.jar and rebuild PixelX.", e);
-            }
-        }
+        File android_jar = android_jar(context, log);
         File lambda_stubs = new File(root, "core-lambda-stubs.jar");
         copy_asset(assets, "core-lambda-stubs.jar", lambda_stubs);
         File key = new File(root, "testkey.pk8");
@@ -199,6 +188,25 @@ public final class Builder {
         c.target_sdk = 34;
         c.cancel = cancel;
         return new Pipeline(c, log).build();
+    }
+
+    /** android.jar as a file, extracted from the APK on first use. Also used by code completion. */
+    public static synchronized File android_jar(Context context, Logger log) throws Exception {
+        File jar = new File(context.getFilesDir(), "android.jar");
+        long app_updated = context.getPackageManager()
+                .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        if (!jar.exists() || jar.lastModified() < app_updated) {
+            log.log("Extracting android.jar from assets ...");
+            File tmp = new File(context.getFilesDir(), "android.jar.tmp");
+            try {
+                copy_asset(context.getAssets(), "android.jar", tmp);
+            } catch (FileNotFoundException e) {
+                throw new IOException("assets/android.jar is missing. Put an SDK android.jar at "
+                        + "app/src/main/assets/android.jar and rebuild PixelX.", e);
+            }
+            if (!tmp.renameTo(jar)) throw new IOException("Could not create " + jar);
+        }
+        return jar;
     }
 
     static void copy_asset(AssetManager am, String asset_path, File dest) throws IOException {

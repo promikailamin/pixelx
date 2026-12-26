@@ -11,6 +11,7 @@ final class ProjectIndex {
         final String name, type, owner, detail, file;
         final char kind;                      // 'c' class, 'm' method, 'v' variable
         final boolean member;
+        String fqcn;                          // set on android.jar classes: accepting may add an import
         Sym(char kind, String name, String type, String owner, String detail, String file, boolean member) {
             this.kind = kind; this.name = name; this.type = type; this.owner = owner;
             this.detail = detail; this.file = file; this.member = member;
@@ -19,7 +20,7 @@ final class ProjectIndex {
 
     private static final Pattern CLASS = Pattern.compile("\\b(?:class|interface|enum|record)\\s+(\\w+)(?:.*?\\bextends\\s+(\\w+))?");
     private static final Pattern METHOD = Pattern.compile("^\\s*(?:(?:public|private|protected|static|final|abstract|synchronized|native|default)\\s+)*(?:<[^>]*>\\s*)?([\\w.]+(?:<.*>)?(?:\\[\\])*)\\s+(\\w+)\\s*\\(([^)]*)");
-    private static final Pattern VAR = Pattern.compile("\\b(int|long|boolean|double|float|char|byte|short|var|[A-Z]\\w*(?:<[^()=;]*>)?)(?:\\[\\])*\\s+([a-z_A-Z]\\w*)\\s*(?=[=;,):])");
+    private static final Pattern VAR = Pattern.compile("\\b(int|long|boolean|double|float|char|byte|short|var|[A-Z]\\w*(?:\\.[A-Z]\\w*)*(?:<[^()=;]*>)?)(?:\\[\\])*\\s+([a-z_A-Z]\\w*)\\s*(?=[=;,):])");
 
     private volatile List<Sym> project = new ArrayList<>();
     private volatile Map<String, String> parents = new HashMap<>();
@@ -97,49 +98,224 @@ final class ProjectIndex {
         }
     }
 
+    private static final Pattern IMPORT = Pattern.compile("^\\s*import\\s+(?:static\\s+)?([\\w.]+?)(\\.\\*)?\\s*;");
+    private static final Pattern IMPORTING = Pattern.compile("^\\s*import\\s+(?:static\\s+)?((?:\\w+\\.)*)(\\w*)$");
+    private static final Pattern WORD = Pattern.compile("[A-Za-z_]\\w*$");
+    private static final int LIMIT = 6;
+
+    /** What the current file and project know, for resolving names. */
+    private final class Context {
+        final List<Sym> all = new ArrayList<>();
+        final Map<String, String> up = new HashMap<>(parents);
+        final Map<String, String> imports = new HashMap<>();
+        final List<String> wildcards = new ArrayList<>();
+        String enclosing;
+
+        Context(List<String> lines, String file) {
+            parse(lines, "", all, up);           // live buffer first, so it ranks first
+            for (Sym s : all) if (s.kind == 'c') { enclosing = s.name; break; }
+            for (Sym s : project) if (!s.file.equals(file)) all.add(s);
+            for (String line : lines) {
+                Matcher m = IMPORT.matcher(line);
+                if (!m.find()) continue;
+                if (m.group(2) != null) wildcards.add(m.group(1));
+                else imports.put(m.group(1).substring(m.group(1).lastIndexOf('.') + 1), m.group(1));
+            }
+        }
+
+        boolean isProjectClass(String name) {
+            for (Sym s : all) if (s.kind == 'c' && s.name.equals(name)) return true;
+            return false;
+        }
+
+        /** Project superclasses of a type, then the android.jar class the chain ends in (or null). */
+        String androidBase(String type, List<String> projectClasses) {
+            for (int i = 0; type != null && i < 8 && isProjectClass(type); i++, type = up.get(type))
+                projectClasses.add(type);
+            AndroidIndex android = AndroidIndex.get();
+            if (type == null || android == null) return null;
+            return android.resolve(type, imports, wildcards);
+        }
+    }
+
+    /** Members of a type whose names pass the filter: project ones first, then android.jar ones. */
+    private List<Sym> members(Context c, String type, java.util.function.Predicate<String> name, Boolean isStatic) {
+        List<Sym> found = new ArrayList<>();
+        List<String> own = new ArrayList<>();
+        String base = c.androidBase(type, own);
+        for (String owner : own)
+            for (Sym s : c.all)
+                if (s.member && s.owner.equals(owner) && name.test(s.name)) found.add(s);
+        if (base == null) return found;
+        for (AndroidIndex.Member m : AndroidIndex.get().members(base)) {
+            if (!name.test(m.name) || isStatic != null && isStatic != m.isStatic) continue;
+            String result = AndroidIndex.shortName(m.type);
+            String detail = result + " " + m.name + (m.params == null ? "" : "(" + m.params + ")");
+            found.add(new Sym(m.params == null ? 'v' : 'm', m.name, m.type, base, detail, "android", true));
+        }
+        return found;
+    }
+
+    /** The type of a chain like {@code a.b().c}; statics[0] is set when it names a class. */
+    private String typeOf(Context c, List<String> chain, boolean[] statics) {
+        String first = chain.get(0), type = null;
+        int next = 1;
+        statics[0] = false;
+        if (first.equals("this") || first.equals("super")) {
+            type = first.equals("this") ? c.enclosing : c.up.get(c.enclosing);
+        } else if (first.startsWith("new ")) {
+            type = first.substring(4).replace("()", "");
+        } else if (first.endsWith("()")) {
+            String method = first.substring(0, first.length() - 2);
+            for (Sym s : members(c, c.enclosing, method::equals, null)) if (s.kind == 'm') { type = s.type; break; }
+        } else {
+            for (Sym s : c.all) if (s.kind == 'v' && s.name.equals(first)) { type = s.type; break; }
+            if (type == null) {
+                for (Sym s : members(c, c.enclosing, first::equals, null)) if (s.kind == 'v') { type = s.type; break; }
+            }
+            if (type == null && Character.isUpperCase(first.charAt(0))) {
+                type = first;
+                statics[0] = true;
+            }
+        }
+        for (; type != null && next < chain.size(); next++) {
+            String part = chain.get(next);
+            boolean call = part.endsWith("()");
+            String member = call ? part.substring(0, part.length() - 2) : part;
+            String found = null;
+            for (Sym s : members(c, type, member::equals, null))
+                if (s.kind == (call ? 'm' : 'v')) { found = s.type; break; }
+            // a nested class, as in AlertDialog.Builder
+            if (found == null && !call && statics[0]) found = type + "." + member;
+            else statics[0] = false;
+            type = found;
+        }
+        return type == null ? null : type.replaceAll("<.*", "");
+    }
+
+    /** Splits the expression ending at text's end into its dot parts; calls are written "name()". */
+    static List<String> chain(String text) {
+        LinkedList<String> parts = new LinkedList<>();
+        int i = text.length();
+        while (true) {
+            while (i > 0 && text.charAt(i - 1) == ' ') i--;
+            boolean call = i > 0 && text.charAt(i - 1) == ')';
+            if (call) {
+                int depth = 0;
+                do {
+                    char ch = text.charAt(--i);
+                    if (ch == ')') depth++;
+                    else if (ch == '(') depth--;
+                } while (depth > 0 && i > 0);
+                if (depth != 0) return Collections.emptyList();
+            }
+            int end = i;
+            while (i > 0 && Character.isJavaIdentifierPart(text.charAt(i - 1))) i--;
+            if (i == end) return Collections.emptyList();
+            parts.addFirst(text.substring(i, end) + (call ? "()" : ""));
+            int before = i;
+            while (before > 0 && text.charAt(before - 1) == ' ') before--;
+            if (before > 0 && text.charAt(before - 1) == '.') {
+                i = before - 1;
+                continue;
+            }
+            if (text.substring(0, before).matches("(?s).*\\bnew")) {
+                // "new a.B()": the whole class name up to the call is one part
+                int k = 0;
+                while (k < parts.size() - 1 && !parts.get(k).endsWith("()")) k++;
+                String joined = "new " + String.join(".", parts.subList(0, k + 1));
+                parts.subList(0, k + 1).clear();
+                parts.addFirst(joined);
+            }
+            return parts;
+        }
+    }
+
     /** Suggestions for the text left of the cursor. */
     List<Sym> complete(List<String> lines, int row, String head, String file) {
         List<Sym> found = new ArrayList<>();
-        Matcher m = Pattern.compile("(?:(\\w+)\\s*\\.\\s*)?(\\b[A-Za-z_]\\w*)?$").matcher(head);
-        if (!m.find()) return found;
-        String receiver = m.group(1), prefix = m.group(2) == null ? "" : m.group(2);
-        if (receiver == null && (prefix.isEmpty() || head.substring(0, head.length() - prefix.length()).endsWith("."))) return found;
-        List<Sym> all = new ArrayList<>();
-        Map<String, String> up = new HashMap<>(parents);
-        parse(lines, "", all, up);           // live buffer first, so it ranks first
-        for (Sym s : project) if (!s.file.equals(file)) all.add(s);
-        Set<String> seen = new HashSet<>();
-        if (receiver == null) {
-            for (Sym s : all)
-                if (s.name.startsWith(prefix) && !s.name.equals(prefix) && (s.file.isEmpty() || s.kind == 'c') && seen.add(s.name))
-                    found.add(s);
-        } else {
-            String type = receiver;
-            if (receiver.equals("this")) {
-                for (Sym s : all) if (s.file.isEmpty() && s.kind == 'c') { type = s.name; break; }
-            } else for (Sym s : all) if (s.kind == 'v' && s.name.equals(receiver)) { type = s.type; break; }
-            for (int i = 0; type != null && i < 8; i++, type = up.get(type))
-                for (Sym s : all)
-                    if (s.member && s.owner.equals(type) && s.name.startsWith(prefix) && !s.name.equals(prefix) && seen.add(s.name))
-                        found.add(s);
+        AndroidIndex android = AndroidIndex.get();
+        Matcher m = IMPORTING.matcher(head);
+        if (m.find()) {
+            if (android != null && !(m.group(1) + m.group(2)).isEmpty())
+                for (String n : android.below(m.group(1), m.group(2), LIMIT + 1))
+                    if (!n.equals(m.group(2))) found.add(new Sym('c', n, n, "", n, "android", false));
+            return limit(found);
         }
-        return found.size() > 5 ? new ArrayList<>(found.subList(0, 5)) : found;
+        m = WORD.matcher(head);
+        String prefix = m.find() ? m.group() : "";
+        String before = head.substring(0, head.length() - prefix.length());
+        boolean dotted = before.trim().endsWith(".");
+        if (!dotted && prefix.isEmpty()) return found;
+        Context c = new Context(lines, file);
+        Set<String> seen = new HashSet<>();
+        java.util.function.Predicate<String> matches = n -> n.startsWith(prefix) && !n.equals(prefix);
+        if (dotted) {
+            String target = before.trim();
+            List<String> parts = chain(target.substring(0, target.length() - 1));
+            if (parts.isEmpty()) return found;
+            boolean[] statics = new boolean[1];
+            String type = typeOf(c, parts, statics);
+            if (type == null) return found;
+            for (Sym s : members(c, type, matches, statics[0] ? Boolean.TRUE : null))
+                if (seen.add(s.name)) found.add(s);
+            if (statics[0] && android != null) {       // nested classes, as in AlertDialog.Builder
+                String full = android.resolve(type, c.imports, c.wildcards);
+                if (full != null)
+                    for (String n : android.below(full + ".", prefix, LIMIT))
+                        if (seen.add(n)) found.add(new Sym('c', n, n, type, n, "android", true));
+            }
+            if (found.size() > LIMIT) found.sort(Comparator.comparingInt(s -> s.name.length()));
+        } else {
+            for (Sym s : c.all)
+                if (matches.test(s.name) && (s.file.isEmpty() || s.kind == 'c') && seen.add(s.name)) found.add(s);
+            if (Character.isUpperCase(prefix.charAt(0))) {
+                if (android != null && prefix.length() >= 2)
+                    for (String full : android.classesStarting(prefix, 40)) {
+                        String n = full.substring(full.lastIndexOf('.') + 1);
+                        // an exact name stays listed, so tapping it can add the import
+                        if (seen.add(n)) {
+                            Sym s = new Sym('c', n, n, "", n + "  " + full.substring(0, full.lastIndexOf('.')), "android", false);
+                            s.fqcn = full;
+                            found.add(s);
+                        }
+                    }
+            } else if (prefix.length() >= 2 && c.enclosing != null) {
+                // inherited calls such as setContentView or findViewById
+                for (Sym s : members(c, c.enclosing, matches, null)) if (seen.add(s.name)) found.add(s);
+            }
+        }
+        return limit(found);
+    }
+
+    private static List<Sym> limit(List<Sym> found) {
+        return found.size() > LIMIT ? new ArrayList<>(found.subList(0, LIMIT)) : found;
     }
 
     /** Signature of the method whose argument list the cursor is in, or null. */
     String signature(List<String> lines, String head, String file) {
         int depth = 0;
         for (int i = head.length() - 1; i >= 0; i--) {
-            char c = head.charAt(i);
-            if (c == ')') depth++;
-            else if (c == '(' && depth-- == 0) {
-                Matcher m = Pattern.compile("(\\w+)\\s*$").matcher(head.substring(0, i));
-                if (!m.find()) return null;
-                List<Sym> all = new ArrayList<>();
-                parse(lines, "", all, new HashMap<>());
-                for (Sym s : project) if (!s.file.equals(file)) all.add(s);
-                for (Sym s : all) if (s.kind == 'm' && s.name.equals(m.group(1))) return s.detail;
-                return null;
+            char ch = head.charAt(i);
+            if (ch == ')') depth++;
+            else if (ch == '(' && depth-- == 0) {
+                List<String> parts = chain(head.substring(0, i));
+                if (parts.isEmpty() || parts.get(parts.size() - 1).endsWith("()")) return null;
+                String name = parts.get(parts.size() - 1);
+                if (name.startsWith("new ") || name.matches("if|for|while|switch|catch")) return null;
+                Context c = new Context(lines, file);
+                if (parts.size() == 1)
+                    for (Sym s : c.all) if (s.kind == 'm' && s.name.equals(name)) return s.detail;
+                String type = parts.size() == 1 ? c.enclosing
+                        : typeOf(c, parts.subList(0, parts.size() - 1), new boolean[1]);
+                if (type == null) return null;
+                List<String> overloads = new ArrayList<>();
+                for (Sym s : members(c, type, name::equals, null))
+                    if (s.kind == 'm' && !overloads.contains(s.detail)) overloads.add(s.detail);
+                overloads.sort(Comparator.comparingInt(String::length));
+                if (overloads.isEmpty()) return null;
+                // shortest first; the rest are only counted so the hint stays on screen
+                return overloads.get(0) + (overloads.size() > 1 ? "  (+" + (overloads.size() - 1) + " more)" : "");
             }
         }
         return null;

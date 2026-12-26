@@ -1,10 +1,12 @@
 package pro.pixelx;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
@@ -14,6 +16,7 @@ import androidx.core.content.FileProvider;
 
 import java.io.File;
 
+import pro.pixelx.editor.AndroidIndex;
 import pro.pixelx.ui.HomeScreen;
 import pro.pixelx.ui.ProjectScreen;
 
@@ -28,12 +31,24 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         colorSystemBars();
+        loadCodeSuggestions();
         root = new File(getFilesDir(), "projects");
         //noinspection ResultOfMethodCallIgnored
         root.mkdirs();
         String name = state == null ? null : state.getString(OPEN_PROJECT);
         if (name != null && new File(root, name).isDirectory()) open(new File(root, name));
         else showHome();
+    }
+
+    private void loadCodeSuggestions() {
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                AndroidIndex.load(Builder.android_jar(app, line -> {}));
+            } catch (Exception e) {
+                Log.e("PixelX", "No Android code suggestions", e);
+            }
+        }).start();
     }
 
     private void showHome() {

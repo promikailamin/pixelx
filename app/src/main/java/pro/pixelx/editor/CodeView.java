@@ -423,9 +423,27 @@ public class CodeView extends View {
         boolean call = s.kind == 'm';
         replace(prefix().length(), 0, s.name + (call ? "()" : ""));
         if (call && !s.detail.endsWith("()")) col--;
+        if (s.fqcn != null) addImport(s.fqcn);
         reveal();
         notifyChanged();
         suggest();
+    }
+
+    /** Adds "import x;" after the last import or the package line, unless it is not needed. */
+    private void addImport(String full) {
+        String pkg = full.substring(0, full.lastIndexOf('.'));
+        if (pkg.equals("java.lang") || lines.get(row).trim().startsWith("import ")) return;
+        int at = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            String s = lines.get(i).trim();
+            if (s.equals("import " + full + ";") || s.equals("import " + pkg + ".*;") || s.equals("package " + pkg + ";")) return;
+            // another class already imported under this name: leave it alone
+            if (s.startsWith("import ") && s.endsWith(full.substring(full.lastIndexOf('.')) + ";")) return;
+            if (s.startsWith("import ") || s.startsWith("package ")) at = i;
+        }
+        lines.add(at + 1, "import " + full + ";");
+        if (at < row) row++;
+        dirty = true;           // same undo step as the completion that caused it
     }
 
     /** Ghost text, parameter hint and the suggestion list. */
