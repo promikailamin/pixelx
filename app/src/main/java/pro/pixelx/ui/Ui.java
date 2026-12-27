@@ -183,7 +183,8 @@ final class Ui {
                 bottom = insets.getSystemWindowInsetBottom();
             }
             int gap = context.getResources().getDimensionPixelSize(R.dimen.sheet_gap);
-            holder.setPadding(gap + left, top, gap + right, gap + bottom);
+            int below = context.getResources().getDimensionPixelSize(R.dimen.sheet_gap_bottom);
+            holder.setPadding(gap + left, top, gap + right, below + bottom);
             return insets;
         });
     }
