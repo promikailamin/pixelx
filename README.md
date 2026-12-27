@@ -58,6 +58,17 @@ built-in/local library handling and DEX merging, AAB export, project manager UI.
 `pro.pixelx.project.Projects` writes a Java template: `AndroidManifest.xml`, `config.json`,
 `java/<package>/MainActivity.java`, `res/layout/activity_main.xml`, `res/values/strings.xml`.
 
+## Dependencies
+On the Build page, tap **Dependencies**, add `group:name:version` (or paste a Gradle line), then
+**Download**. They are stored in `config.json`:
+
+    "dependencies": ["com.google.code.gson:gson:2.11.0"]
+
+Libraries and what they need come from Google Maven, Maven Central and JitPack; the highest
+version wins. After one download, builds work offline. Not supported: merging a library's
+AndroidManifest.xml (add its permissions and components yourself), Java resources inside jars,
+`+` and SNAPSHOT versions.
+
 ## Project config (`config.json`)
 The APK's `package`, `versionCode` and `versionName` are read from a JSON file in the
 project folder, not from `AndroidManifest.xml`. Put one of these in the project dir:

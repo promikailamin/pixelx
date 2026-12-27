@@ -14,13 +14,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import pro.pixelx.pipeline.BuildManager;
 import pro.pixelx.pipeline.CancelToken;
+import pro.pixelx.pipeline.Dependencies;
 import pro.pixelx.pipeline.Logger;
 import pro.pixelx.pipeline.Pipeline;
+import pro.pixelx.pipeline.ProjectConfig;
 
 /**
  * Builds one project into a signed APK, from any Activity or Service.
@@ -96,6 +100,60 @@ public final class Builder {
                 (log, cancel) -> run(androidx, log, cancel), relay);
         if (!started) post(Listener::on_build_refused);
         return this;
+    }
+
+    /** Downloads the project's dependencies without building; on_build_complete gets null. */
+    public Builder sync() {
+        generation++;
+        boolean started = manager.start(id(), (log, cancel) -> {
+            List<String> declared = ProjectConfig.dependencies(project_dir);
+            List<Dependencies.Artifact> found = resolve(context, project_dir, declared, log, cancel);
+            log.log(declared.isEmpty() ? "No dependencies." : found.size() + " libraries ready.");
+            return null;
+        }, relay);
+        if (!started) post(Listener::on_build_refused);
+        return this;
+    }
+
+    private static List<Dependencies.Artifact> resolve(Context context, File project, List<String> declared,
+                                                       Logger log, CancelToken cancel) throws Exception {
+        if (declared.isEmpty()) return new ArrayList<>();
+        return new Dependencies(new File(context.getFilesDir(), "maven"), log, cancel)
+                .resolve(declared, lock_file(context, project));
+    }
+
+    private static File lock_file(Context context, File project) {
+        return new File(context.getFilesDir(), "work/" + project.getName() + "/dependencies.lock");
+    }
+
+    /** The downloaded classes of a project's dependencies, for code completion. */
+    public static List<File> dependency_jars(Context context, File project) throws IOException {
+        return Dependencies.class_jars(ProjectConfig.dependencies(project), lock_file(context, project));
+    }
+
+    /** Adds downloaded libraries; where a bundled androidx one is the same library, the newer stays. */
+    private static void add_dependencies(List<File> libraries, List<Dependencies.Artifact> found, Logger log) {
+        Pattern bundled = Pattern.compile("(.+?)-(\\d[\\w.\\-]*)\\.(aar|jar)");
+        for (Dependencies.Artifact a : found) {
+            File same = null;
+            String version = null;
+            if (a.group.startsWith("androidx.") || a.group.startsWith("org.jetbrains")
+                    || a.group.equals("com.google.guava")) {
+                for (File lib : libraries) {
+                    Matcher m = bundled.matcher(lib.getName());
+                    if (m.matches() && m.group(1).equals(a.name)) {
+                        same = lib;
+                        version = m.group(2);
+                    }
+                }
+            }
+            if (same != null && Dependencies.compare(version, a.version) >= 0) {
+                log.log("using bundled " + same.getName() + " for " + a);
+                continue;
+            }
+            if (same != null) libraries.remove(same);
+            libraries.add(a.file);
+        }
     }
 
     /** @return false if this project is not being built */
@@ -187,9 +245,11 @@ public final class Builder {
             }
             if (c.libraries.isEmpty()) throw new IOException("No androidx libraries in assets");
         }
+        List<String> declared = ProjectConfig.dependencies(project_dir);
+        add_dependencies(c.libraries, resolve(context, project_dir, declared, log, cancel), log);
         c.signing_key = key;
         c.signing_cert = cert;
-        c.min_sdk = androidx ? 23 : 21;   // recent androidx needs 23
+        c.min_sdk = androidx || !declared.isEmpty() ? 23 : 21;   // recent libraries need 23
         c.target_sdk = 34;
         c.cancel = cancel;
         return new Pipeline(c, log).build();

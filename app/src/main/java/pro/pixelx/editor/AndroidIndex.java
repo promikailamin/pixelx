@@ -42,6 +42,8 @@ public final class AndroidIndex {
         final ZipFile jar;
         final String entry;
 
+        boolean dependency;                  // only listed by some project's dependencies
+
         Location(ZipFile jar, String entry) {
             this.jar = jar;
             this.entry = entry;
@@ -55,6 +57,9 @@ public final class AndroidIndex {
     private final Map<String, Clazz> parsed = new HashMap<>();
 
     private static volatile AndroidIndex instance;
+    private static List<File> pending = new ArrayList<>();
+    private final Map<String, List<String>> libraryClasses = new HashMap<>();
+    private Set<String> active = new LinkedHashSet<>();
 
     static AndroidIndex get() {
         return instance;
@@ -65,32 +70,68 @@ public final class AndroidIndex {
      * From the library jars only androidx classes are listed.
      */
     public static synchronized void load(File androidJar, List<File> libraryJars) throws IOException {
-        if (instance == null) instance = new AndroidIndex(androidJar, libraryJars);
+        if (instance != null) return;
+        AndroidIndex index = new AndroidIndex(androidJar, libraryJars);
+        index.activate(pending);
+        instance = index;
+    }
+
+    /** The open project's downloaded libraries. Call it off the main thread. */
+    public static synchronized void useDependencies(List<File> jars) {
+        pending = jars;
+        if (instance != null) instance.activate(jars);
+    }
+
+    private synchronized void activate(List<File> jars) {
+        Set<String> now = new LinkedHashSet<>();
+        for (File file : jars) {
+            List<String> names = libraryClasses.get(file.getPath());
+            if (names == null) {
+                try {
+                    names = list(file, "", true);
+                } catch (IOException e) {
+                    continue;                   // unreadable jar: no suggestions from it
+                }
+                libraryClasses.put(file.getPath(), names);
+            }
+            now.addAll(names);
+        }
+        active = now;
     }
 
     private AndroidIndex(File androidJar, List<File> libraryJars) throws IOException {
-        list(androidJar, "");
-        for (File lib : libraryJars) list(lib, "androidx/");
+        list(androidJar, "", false);
+        for (File lib : libraryJars) list(lib, "androidx/", false);
     }
 
-    private void list(File file, String only) throws IOException {
+    /** @return the names of the classes in the jar */
+    private List<String> list(File file, String only, boolean dependency) throws IOException {
+        List<String> names = new ArrayList<>();
         ZipFile jar = new ZipFile(file);
         for (Enumeration<? extends ZipEntry> e = jar.entries(); e.hasMoreElements(); ) {
             String entry = e.nextElement().getName();
-            if (!entry.startsWith(only) || !entry.endsWith(".class") || entry.matches(".*\\$\\d.*")) continue;
+            if (!entry.startsWith(only) || entry.startsWith("META-INF/") || !entry.endsWith(".class")
+                    || entry.endsWith("module-info.class") || entry.matches(".*\\$\\d.*")) continue;
             String path = entry.substring(0, entry.length() - 6);
             String full = path.replace('/', '.').replace('$', '.');
-            if (classes.put(full, new Location(jar, entry)) != null) continue;
+            names.add(full);
+            if (classes.containsKey(full)) continue;
+            Location at = new Location(jar, entry);
+            at.dependency = dependency;
+            classes.put(full, at);
             String name = path.substring(path.lastIndexOf('/') + 1).replace('$', '.');
             add(name, full);
             int dot = name.lastIndexOf('.');
             if (dot >= 0) add(name.substring(dot + 1), full);
         }
+        return names;
     }
 
-    /** androidx classes exist only for projects that turn AndroidX on. */
-    private static boolean visible(String full, boolean androidx) {
-        return androidx || !full.startsWith("androidx.");
+    /** androidx needs the switch or a dependency; other library classes need the dependency. */
+    private boolean visible(String full, boolean androidx) {
+        if (active.contains(full)) return true;
+        Location at = classes.get(full);
+        return at != null && !at.dependency && (androidx || !full.startsWith("androidx."));
     }
 
     private void add(String name, String full) {
@@ -105,7 +146,7 @@ public final class AndroidIndex {
     }
 
     /** Full names of top-level classes whose simple name starts with the prefix, likeliest first. */
-    List<String> classesStarting(String prefix, int limit, boolean androidx) {
+    synchronized List<String> classesStarting(String prefix, int limit, boolean androidx) {
         List<String> out = new ArrayList<>();
         for (Map.Entry<String, List<String>> e : simple.tailMap(prefix).entrySet()) {
             if (!e.getKey().startsWith(prefix)) break;
@@ -123,7 +164,7 @@ public final class AndroidIndex {
     }
 
     /** Next package or class names below "a.b." that start with the prefix, for import lines. */
-    List<String> below(String parent, String prefix, int limit, boolean androidx) {
+    synchronized List<String> below(String parent, String prefix, int limit, boolean androidx) {
         Set<String> out = new LinkedHashSet<>();
         String from = parent + prefix;
         for (String full : classes.tailMap(from).keySet()) {
@@ -136,7 +177,7 @@ public final class AndroidIndex {
     }
 
     /** The full name a simple name most likely means, given the file's imports. */
-    String resolve(String name, Map<String, String> imports, List<String> wildcards, boolean androidx) {
+    synchronized String resolve(String name, Map<String, String> imports, List<String> wildcards, boolean androidx) {
         if (classes.containsKey(name)) return visible(name, androidx) ? name : null;
         int dot = name.indexOf('.');
         String head = dot < 0 ? name : name.substring(0, dot), tail = dot < 0 ? "" : name.substring(dot);
@@ -152,7 +193,7 @@ public final class AndroidIndex {
     }
 
     /** Public and protected members, inherited ones after the class's own. */
-    List<Member> members(String full) {
+    synchronized List<Member> members(String full) {
         List<Member> out = new ArrayList<>();
         List<String> queue = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();

@@ -66,6 +66,47 @@ public final class ProjectConfig {
         return new ProjectConfig(config, pkg, vc, vn);
     }
 
+    /** The "dependencies" array of config.json. */
+    public static java.util.List<String> dependencies(File project_dir) throws IOException {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        File config = new File(project_dir, "config.json");
+        if (!config.isFile()) return out;
+        String text = new String(Files2.read_all(new FileInputStream(config)), StandardCharsets.UTF_8);
+        try {
+            Object list = Json.parse_object(text).get("dependencies");
+            if (list instanceof java.util.List) {
+                for (Object item : (java.util.List<?>) list) out.add(String.valueOf(item));
+            }
+        } catch (RuntimeException e) {
+            throw new IOException("config.json is not valid JSON: " + e.getMessage(), e);
+        }
+        return out;
+    }
+
+    /** Rewrites only the "dependencies" array, keeping everything else in config.json. */
+    public static void set_dependencies(File project_dir, java.util.List<String> list) throws IOException {
+        File config = new File(project_dir, "config.json");
+        String json = config.isFile()
+                ? new String(Files2.read_all(new FileInputStream(config)), StandardCharsets.UTF_8).trim() : "{}";
+        StringBuilder array = new StringBuilder("\"dependencies\": [");
+        for (int i = 0; i < list.size(); i++) {
+            array.append(i == 0 ? "\n    \"" : ",\n    \"").append(list.get(i)).append('"');
+        }
+        array.append(list.isEmpty() ? "]" : "\n  ]");
+        Matcher m = Pattern.compile("\"dependencies\"\\s*:\\s*\\[[^\\]]*\\]").matcher(json);
+        if (m.find()) {
+            json = json.substring(0, m.start()) + array + json.substring(m.end());
+        } else if (json.startsWith("{")) {
+            String rest = json.substring(1).trim();
+            json = "{\n  " + array + (rest.equals("}") ? "\n" : ",\n  ") + rest;
+        } else {
+            throw new IOException("config.json is not a JSON object");
+        }
+        try (OutputStream os = new java.io.FileOutputStream(config)) {
+            os.write((json + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
     /** Copy {@code manifest} to {@code out}, overriding package / versionCode / versionName from this config. */
     public File patch_manifest(File manifest, File out) throws IOException {
         String xml = new String(Files2.read_all(new FileInputStream(manifest)), StandardCharsets.UTF_8);
