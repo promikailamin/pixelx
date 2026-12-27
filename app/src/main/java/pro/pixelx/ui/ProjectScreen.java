@@ -3,15 +3,12 @@ package pro.pixelx.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -80,42 +77,26 @@ public final class ProjectScreen implements Workspace.Screen {
         this.workspace = new Workspace(activity, project);
         this.install = install;
 
-        LinearLayout root = ui.column();
-        root.setBackgroundColor(ui.background);
-
-        LinearLayout bar = ui.row();
-        bar.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), 0);
-        bar.addView(ui.iconButton(R.drawable.ic_back, "Projects", back), Ui.size(ui.dp(48), ui.dp(48)));
-        TextView title = ui.line(Projects.label(project), 19, ui.text);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        bar.addView(title, ui.margins(Ui.weighted(0, Ui.WRAP), 8, 0, 8, 0));
-        run = ui.iconButton(R.drawable.ic_play, "Build", () -> {
+        view = ui.inflate(R.layout.screen_project);
+        view.findViewById(R.id.back).setOnClickListener(v -> back.run());
+        ((TextView) view.findViewById(R.id.title)).setText(Projects.label(project));
+        run = view.findViewById(R.id.run);
+        run.setOnClickListener(v -> {
             if (workspace.building) workspace.cancel();
             else startBuild();
         });
-        bar.addView(run, Ui.size(ui.dp(48), ui.dp(48)));
-        root.addView(bar);
-
-        LinearLayout tabs = ui.row();
-        tabs.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
-        tabs.setBackground(ui.round(ui.field, 14));
-        String[] names = {"Files", "Editor", "Build"};
-        for (int i = 0; i < names.length; i++) {
+        int[] tabIds = {R.id.tab_files, R.id.tab_editor, R.id.tab_build};
+        for (int i = 0; i < tabIds.length; i++) {
             int index = i;
-            pageTabs[i] = ui.label(names[i], 14, ui.text);
-            pageTabs[i].setGravity(Gravity.CENTER);
+            pageTabs[i] = view.findViewById(tabIds[i]);
             pageTabs[i].setOnClickListener(v -> show(index));
-            tabs.addView(pageTabs[i], Ui.weighted(0, ui.dp(36)));
         }
-        root.addView(tabs, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 12, 6, 12, 6));
-
-        FrameLayout host = new FrameLayout(activity);
-        pages[FILES] = filesPage();
-        pages[EDITOR] = editorPage();
-        pages[BUILD] = buildPage();
-        for (View p : pages) host.addView(p);
-        root.addView(host, Ui.weighted(Ui.MATCH, 0));
-        view = root;
+        pages[FILES] = view.findViewById(R.id.page_files);
+        pages[EDITOR] = view.findViewById(R.id.page_editor);
+        pages[BUILD] = view.findViewById(R.id.page_build);
+        setupFilesPage();
+        setupEditorPage();
+        setupBuildPage();
 
         expandAll(project, 0);
         refreshTree();
@@ -152,22 +133,16 @@ public final class ProjectScreen implements Workspace.Screen {
         }
         for (int i = 0; i < pages.length; i++) {
             pages[i].setVisibility(i == which ? View.VISIBLE : View.GONE);
-            pageTabs[i].setBackground(i == which ? ui.round(ui.surface, 11) : null);
-            pageTabs[i].setTextColor(i == which ? ui.accent : ui.subtle);
+            pageTabs[i].setSelected(i == which);
         }
     }
 
     // ---- files ----
 
-    private View filesPage() {
-        LinearLayout box = ui.column();
-        LinearLayout actions = ui.row();
-        actions.addView(ui.button("New file", false, () -> create(workspace.project, false)), Ui.weighted(0, Ui.WRAP));
-        actions.addView(ui.button("New folder", false, () -> create(workspace.project, true)),
-                ui.margins(Ui.weighted(0, Ui.WRAP), 8, 0, 0, 0));
-        box.addView(actions, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 12, 0, 12, 6));
-        ListView list = new ListView(ui.context);
-        list.setDivider(null);
+    private void setupFilesPage() {
+        view.findViewById(R.id.new_file).setOnClickListener(v -> create(workspace.project, false));
+        view.findViewById(R.id.new_folder).setOnClickListener(v -> create(workspace.project, true));
+        ListView list = view.findViewById(R.id.tree);
         list.setAdapter(tree);
         list.setOnItemClickListener((parent, v, position, id) -> {
             Node node = nodes.get(position);
@@ -178,8 +153,6 @@ public final class ProjectScreen implements Workspace.Screen {
             if (!expanded.remove(node.file.getPath())) expanded.add(node.file.getPath());
             refreshTree();
         });
-        box.addView(list, Ui.weighted(Ui.MATCH, 0));
-        return box;
     }
 
     private void openFile(File file) {
@@ -215,7 +188,7 @@ public final class ProjectScreen implements Workspace.Screen {
 
     private void menu(File file) {
         Dialog[] d = new Dialog[1];
-        LinearLayout box = ui.column();
+        LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
         if (file.isDirectory()) {
             menuItem(box, d, "New file here", () -> create(file, false));
             menuItem(box, d, "New folder here", () -> create(file, true));
@@ -234,18 +207,20 @@ public final class ProjectScreen implements Workspace.Screen {
     }
 
     private void menuItem(LinearLayout box, Dialog[] dialog, String text, Runnable run) {
-        box.addView(ui.button(text, false, () -> {
+        TextView item = (TextView) ui.add(box, R.layout.item_menu);
+        item.setText(text);
+        item.setOnClickListener(v -> {
             dialog[0].dismiss();
             run.run();
-        }), ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 0, 0, 8));
+        });
     }
 
     private void askName(String title, String initial, String action, java.util.function.Predicate<String> done) {
         Dialog[] d = new Dialog[1];
-        LinearLayout box = ui.column();
-        EditText name = ui.input("Name", initial);
-        box.addView(name, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 0, 0, 16));
-        box.addView(ui.buttons(d, action, () -> done.test(name.getText().toString().trim())));
+        View box = ui.inflate(R.layout.sheet_name);
+        EditText name = box.findViewById(R.id.name);
+        name.setText(initial);
+        ui.buttons(box.findViewById(R.id.buttons), d, action, () -> done.test(name.getText().toString().trim()));
         d[0] = ui.sheet(title, box);
     }
 
@@ -297,78 +272,47 @@ public final class ProjectScreen implements Workspace.Screen {
 
         @Override
         public View getView(int position, View reuse, ViewGroup parent) {
-            Row row = reuse == null ? new Row() : (Row) reuse.getTag();
+            View row = reuse != null ? reuse
+                    : ui.context.getLayoutInflater().inflate(R.layout.item_tree, parent, false);
             Node node = nodes.get(position);
-            row.root.setPadding(ui.dp(18 + node.depth * 18), 0, ui.dp(4), 0);
-            row.icon.setImageResource(node.directory ? R.drawable.ic_folder : R.drawable.ic_file);
-            row.icon.setImageTintList(ColorStateList.valueOf(node.directory ? ui.accent : ui.subtle));
-            row.name.setText(node.file.getName());
-            row.more.setOnClickListener(v -> menu(node.file));
-            return row.root;
-        }
-    }
-
-    private final class Row {
-        final LinearLayout root = ui.row();
-        final ImageView icon = ui.icon(R.drawable.ic_file, ui.subtle, null);
-        final TextView name = ui.line("", 15, ui.text);
-        final ImageView more = ui.iconButton(R.drawable.ic_more, "File actions", () -> {});
-
-        Row() {
-            // Keeps the row itself clickable although it holds a button.
-            root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            more.setFocusable(false);
-            root.addView(icon, Ui.size(ui.dp(20), ui.dp(20)));
-            root.addView(name, ui.margins(Ui.weighted(0, Ui.WRAP), 12, 0, 8, 0));
-            root.addView(more, Ui.size(ui.dp(44), ui.dp(44)));
-            root.setTag(this);
+            row.setPadding(ui.dp(18 + node.depth * 18), 0, ui.dp(4), 0);
+            ImageView icon = row.findViewById(R.id.icon);
+            icon.setImageResource(node.directory ? R.drawable.ic_folder : R.drawable.ic_file);
+            icon.setImageTintList(ColorStateList.valueOf(ui.color(node.directory ? R.color.accent : R.color.subtle)));
+            ((TextView) row.findViewById(R.id.name)).setText(node.file.getName());
+            row.findViewById(R.id.more).setOnClickListener(v -> menu(node.file));
+            return row;
         }
     }
 
     // ---- editor ----
 
-    private View editorPage() {
-        FrameLayout outer = new FrameLayout(ui.context);
-        placeholder = ui.label("Open a file from the Files tab", 15, ui.subtle);
-        placeholder.setGravity(Gravity.CENTER);
-        outer.addView(placeholder, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+    private void setupEditorPage() {
+        placeholder = view.findViewById(R.id.placeholder);
+        editor = view.findViewById(R.id.editor);
+        fileTabs = view.findViewById(R.id.file_tabs);
+        editorHost = view.findViewById(R.id.editor_host);
+        status = view.findViewById(R.id.status);
 
-        LinearLayout box = ui.column();
-        fileTabs = ui.row();
-        box.addView(scroller(fileTabs));
+        tool(R.id.save, () -> with(t -> workspace.save(t)));
+        tool(R.id.undo, () -> with(t -> t.view.undo()));
+        tool(R.id.format, workspace::format);
+        tool(R.id.select_all, () -> with(t -> t.view.selectAll()));
+        tool(R.id.copy, () -> with(t -> t.view.copy()));
+        tool(R.id.cut, () -> with(t -> t.view.cut()));
+        tool(R.id.paste, () -> with(t -> t.view.paste()));
 
-        LinearLayout tools = ui.row();
-        tools.addView(ui.key("Save", () -> with(t -> workspace.save(t))));
-        tools.addView(ui.key("Undo", () -> with(t -> t.view.undo())));
-        tools.addView(ui.key("Format", workspace::format));
-        tools.addView(ui.key("Select all", () -> with(t -> t.view.selectAll())));
-        tools.addView(ui.key("Copy", () -> with(t -> t.view.copy())));
-        tools.addView(ui.key("Cut", () -> with(t -> t.view.cut())));
-        tools.addView(ui.key("Paste", () -> with(t -> t.view.paste())));
-        box.addView(scroller(tools));
-
-        editorHost = new FrameLayout(ui.context);
-        box.addView(editorHost, Ui.weighted(Ui.MATCH, 0));
-
-        LinearLayout symbols = ui.row();
-        symbols.addView(ui.key("Tab", () -> with(t -> t.view.indent())));
-        for (String s : SYMBOLS) symbols.addView(ui.key(s, () -> with(t -> t.view.insert(s))));
-        box.addView(scroller(symbols));
-
-        status = ui.line("", 12, ui.subtle);
-        status.setTypeface(Typeface.MONOSPACE);
-        status.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6));
-        box.addView(status);
-        editor = box;
-        outer.addView(box);
-        return outer;
+        tool(R.id.indent, () -> with(t -> t.view.indent()));
+        LinearLayout symbols = view.findViewById(R.id.symbols);
+        for (String s : SYMBOLS) {
+            TextView key = (TextView) ui.add(symbols, R.layout.item_key);
+            key.setText(s);
+            key.setOnClickListener(v -> with(t -> t.view.insert(s)));
+        }
     }
 
-    private HorizontalScrollView scroller(View content) {
-        HorizontalScrollView s = new HorizontalScrollView(ui.context);
-        s.setHorizontalScrollBarEnabled(false);
-        s.addView(content);
-        return s;
+    private void tool(int id, Runnable click) {
+        view.findViewById(id).setOnClickListener(v -> click.run());
     }
 
     private void with(Consumer<Workspace.Tab> action) {
@@ -382,15 +326,13 @@ public final class ProjectScreen implements Workspace.Screen {
         placeholder.setVisibility(active == null ? View.VISIBLE : View.GONE);
         fileTabs.removeAllViews();
         for (Workspace.Tab tab : workspace.tabs) {
-            LinearLayout chip = ui.row();
-            if (tab == active) chip.setBackground(ui.round(ui.surface, 10));
-            TextView name = ui.key((tab.view.modified ? "● " : "") + tab.file.getName(), () -> workspace.select(tab));
-            name.setTextColor(tab == active ? ui.accent : ui.text);
-            chip.addView(name);
-            TextView close = ui.key("×", () -> workspace.close(tab));
-            close.setTextColor(ui.subtle);
-            chip.addView(close);
-            fileTabs.addView(chip);
+            View chip = ui.add(fileTabs, R.layout.item_file_tab);
+            chip.setSelected(tab == active);
+            TextView name = chip.findViewById(R.id.name);
+            name.setText((tab.view.modified ? "● " : "") + tab.file.getName());
+            name.setTextColor(ui.color(tab == active ? R.color.accent : R.color.text));
+            name.setOnClickListener(v -> workspace.select(tab));
+            chip.findViewById(R.id.close).setOnClickListener(v -> workspace.close(tab));
         }
         if (active == null) {
             editorHost.removeAllViews();
@@ -408,15 +350,8 @@ public final class ProjectScreen implements Workspace.Screen {
 
     // ---- build ----
 
-    private View buildPage() {
-        LinearLayout box = ui.column();
-        box.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(12));
-        androidx = ui.toggle();
-        androidx.setText("AndroidX (AppCompat)");
-        androidx.setTextColor(ui.text);
-        androidx.setTextSize(15);
-        androidx.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
-        androidx.setBackground(ui.round(ui.surface, 16));
+    private void setupBuildPage() {
+        androidx = view.findViewById(R.id.build_androidx);
         androidx.setChecked(Projects.usesAndroidx(workspace.project));
         androidx.setOnCheckedChangeListener((v, on) -> {
             if (on == Projects.usesAndroidx(workspace.project)) return;
@@ -428,33 +363,19 @@ public final class ProjectScreen implements Workspace.Screen {
                 Ui.toast(ui.context, "Could not update config.json: " + e.getMessage());
             }
         });
-        box.addView(androidx, Ui.size(Ui.MATCH, Ui.WRAP));
-
-        dependencyButton = ui.button("Libraries", false, this::dependencies);
-        box.addView(dependencyButton, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 10, 0, 0));
-
-        LinearLayout buttons = ui.row();
-        buildButton = ui.button("Build APK", true, () -> {
+        dependencyButton = view.findViewById(R.id.dependencies);
+        dependencyButton.setOnClickListener(v -> dependencies());
+        buildButton = view.findViewById(R.id.build_apk);
+        buildButton.setOnClickListener(v -> {
             if (workspace.building) workspace.cancel();
             else startBuild();
         });
-        installButton = ui.button("Install", false, () -> {
+        installButton = view.findViewById(R.id.install);
+        installButton.setOnClickListener(v -> {
             if (workspace.apk != null) install.accept(workspace.apk);
         });
-        buttons.addView(buildButton, Ui.weighted(0, Ui.WRAP));
-        buttons.addView(installButton, ui.margins(Ui.weighted(0, Ui.WRAP), 10, 0, 0, 0));
-        box.addView(buttons, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 10, 0, 10));
-
-        logView = ui.label("", 11, ui.text);
-        logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextIsSelectable(true);
-        logView.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-        logScroll = new ScrollView(ui.context);
-        logScroll.setFillViewport(true);
-        logScroll.setBackground(ui.round(ui.surface, 16));
-        logScroll.addView(logView);
-        box.addView(logScroll, Ui.weighted(Ui.MATCH, 0));
-        return box;
+        logView = view.findViewById(R.id.log);
+        logScroll = view.findViewById(R.id.log_scroll);
     }
 
     /** Picks which of the downloaded libraries this project uses. */
@@ -473,38 +394,32 @@ public final class ProjectScreen implements Workspace.Screen {
         for (String item : chosen) if (!all.contains(item)) all.add(item);
 
         Dialog[] d = new Dialog[1];
-        LinearLayout box = ui.column();
-        LinearLayout rows = ui.column();
+        View box = ui.inflate(R.layout.sheet_project_libraries);
+        LinearLayout rows = box.findViewById(R.id.rows);
         List<MiSwitch> checks = new ArrayList<>();
         for (String item : all) {
-            MiSwitch check = ui.toggle();
+            MiSwitch check = (MiSwitch) ui.add(rows, R.layout.item_library_switch);
             check.setText(item);
-            check.setTextSize(14);
             check.setChecked(chosen.contains(item));
-            check.setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8));
             // one version of a library per project
-            check.setOnCheckedChangeListener((view, on) -> {
+            check.setOnCheckedChangeListener((button, on) -> {
                 if (!on) return;
                 for (MiSwitch other : checks) {
-                    if (other != view && Libraries.library(other.getText().toString()).equals(Libraries.library(item))) {
+                    if (other != button && Libraries.library(other.getText().toString()).equals(Libraries.library(item))) {
                         other.setChecked(false);
                     }
                 }
             });
             checks.add(check);
-            rows.addView(check);
         }
-        if (all.isEmpty()) rows.addView(ui.label("No libraries downloaded yet.", 14, ui.subtle));
-        ScrollView scroll = new ScrollView(ui.context);
-        scroll.addView(rows);
+        if (all.isEmpty()) ((TextView) ui.add(rows, R.layout.item_note)).setText(R.string.no_libraries);
         // Long lists scroll, so the buttons stay on screen.
-        box.addView(scroll, Ui.size(Ui.MATCH, all.size() > 5 ? ui.dp(260) : Ui.WRAP));
-        LinearLayout buttons = ui.row();
-        buttons.addView(ui.button("Download more", false, () -> {
+        if (all.size() > 5) box.findViewById(R.id.scroll).getLayoutParams().height = ui.dp(260);
+        box.findViewById(R.id.more).setOnClickListener(v -> {
             d[0].dismiss();
             LibrariesSheet.show(ui);
-        }), Ui.weighted(0, Ui.WRAP));
-        buttons.addView(ui.button("Apply", true, () -> {
+        });
+        box.findViewById(R.id.apply).setOnClickListener(v -> {
             List<String> picked = new ArrayList<>();
             for (MiSwitch check : checks) {
                 String item = check.getText().toString();
@@ -516,8 +431,7 @@ public final class ProjectScreen implements Workspace.Screen {
                 logView.setText("");
                 workspace.sync();
             }
-        }), ui.margins(Ui.weighted(0, Ui.WRAP), 12, 0, 0, 0));
-        box.addView(buttons, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 12, 0, 0));
+        });
         d[0] = ui.sheet("Project libraries", box);
     }
 

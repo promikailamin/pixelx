@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:background="@drawable/bg_file_tab">
+    <TextView android:id="@+id/name" style="@style/Key" android:textColor="@color/tab_text" />
+    <TextView android:id="@+id/close" style="@style/Key" android:textColor="@color/subtle"
+        android:text="@string/close_tab" />
+</LinearLayout>

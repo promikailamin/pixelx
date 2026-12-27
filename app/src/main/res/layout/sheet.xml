@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+
+    <View android:id="@+id/scrim" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@color/scrim" android:visibility="invisible" />
+
+    <!-- The gap around the sheet is this holder's padding, so it slides away with the sheet. -->
+    <FrameLayout android:id="@+id/holder" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:paddingLeft="@dimen/sheet_gap"
+        android:paddingRight="@dimen/sheet_gap" android:paddingBottom="@dimen/sheet_gap_bottom"
+        android:visibility="invisible">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+            android:padding="@dimen/sheet_padding" android:background="@drawable/bg_sheet"
+            android:clickable="true">
+
+            <TextView android:id="@+id/title" style="@style/Label" android:paddingBottom="16dp"
+                android:textSize="19sp" android:fontFamily="sans-serif-medium" />
+
+            <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>
