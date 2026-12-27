@@ -213,7 +213,10 @@ public class CodeView extends View {
         if (action == MotionEvent.ACTION_DOWN) onPopup = !items.isEmpty() && popup.contains(e.getX(), e.getY());
         if (onPopup) {
             int i = (int) ((e.getY() - popup.top) / lh());
-            if (action == MotionEvent.ACTION_UP && popup.contains(e.getX(), e.getY()) && i < items.size()) accept(items.get(i));
+            if (action == MotionEvent.ACTION_UP && popup.contains(e.getX(), e.getY()) && i < items.size()) {
+                performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                accept(items.get(i));
+            }
             return true;
         }
         if (action == MotionEvent.ACTION_DOWN && (grabHandle(e.getX(), e.getY()) || !hasSel() && onCursor(e.getX(), e.getY()))) {

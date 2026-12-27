@@ -97,7 +97,7 @@ public final class Builder {
     public Builder build(boolean androidx) {
         generation++;
         boolean started = manager.start(id(),
-                (log, cancel) -> run(androidx, log, cancel), relay);
+                (log, cancel) -> felt(cancel, () -> run(androidx, log, cancel)), relay);
         if (!started) post(Listener::on_build_refused);
         return this;
     }
@@ -105,14 +105,26 @@ public final class Builder {
     /** Downloads the project's dependencies without building; on_build_complete gets null. */
     public Builder sync() {
         generation++;
-        boolean started = manager.start(id(), (log, cancel) -> {
+        boolean started = manager.start(id(), (log, cancel) -> felt(cancel, () -> {
             List<String> declared = ProjectConfig.dependencies(project_dir);
             List<Dependencies.Artifact> found = resolve(context, project_dir, declared, log, cancel);
             log.log(declared.isEmpty() ? "No dependencies." : found.size() + " libraries ready.");
             return null;
-        }, relay);
+        }), relay);
         if (!started) post(Listener::on_build_refused);
         return this;
+    }
+
+    /** Runs a job and vibrates to say how it went; a cancelled one stays quiet. */
+    private <T> T felt(CancelToken cancel, java.util.concurrent.Callable<T> job) throws Exception {
+        try {
+            T result = job.call();
+            Haptics.success(context);
+            return result;
+        } catch (Exception e) {
+            if (!cancel.is_cancelled()) Haptics.failure(context);
+            throw e;
+        }
     }
 
     private static List<Dependencies.Artifact> resolve(Context context, File project, List<String> declared,
