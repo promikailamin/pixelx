@@ -71,6 +71,11 @@ version wins. After one download, builds work offline. Not supported: merging a 
 AndroidManifest.xml (add its permissions and components yourself), Java resources inside jars,
 `+` and SNAPSHOT versions.
 
+## APK size
+The release build is shrunk (`app/proguard-rules.pro`) and arm64 only. `assets/android.jar` has its
+`res/` folder removed (`zip -d android.jar "res/*"`): aapt2 only needs `resources.arsc`. Do the same
+when replacing it.
+
 ## Project config (`config.json`)
 The APK's `package`, `versionCode` and `versionName` are read from a JSON file in the
 project folder, not from `AndroidManifest.xml`. Put one of these in the project dir:
