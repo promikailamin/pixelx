@@ -22,6 +22,7 @@ import java.util.zip.ZipInputStream;
 import pro.pixelx.pipeline.BuildManager;
 import pro.pixelx.pipeline.CancelToken;
 import pro.pixelx.pipeline.Dependencies;
+import pro.pixelx.pipeline.NativeBuild;
 import pro.pixelx.pipeline.Logger;
 import pro.pixelx.pipeline.Pipeline;
 import pro.pixelx.pipeline.ProjectConfig;
@@ -264,6 +265,10 @@ public final class Builder {
         c.min_sdk = androidx || !declared.isEmpty() ? 23 : 21;   // recent libraries need 23
         c.target_sdk = 34;
         c.cancel = cancel;
+        if (!NativeBuild.sources(new File(project_dir, "jni")).isEmpty()) {
+            c.ndk = NdkPlugin.toolchain(context, log);
+            c.min_sdk = Math.max(c.min_sdk, NativeBuild.MIN_SDK);
+        }
         return new Pipeline(c, log).build();
     }
 

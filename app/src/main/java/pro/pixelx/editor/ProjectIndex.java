@@ -40,7 +40,7 @@ final class ProjectIndex {
         for (File f : list) {
             if (out.size() >= 2000) return;
             if (f.isDirectory() && !f.getName().startsWith(".")) walk(f, out, depth + 1);
-            else if (f.getName().matches(".*\\.(java|kt|json|xml)") && f.length() < 1_000_000) out.add(f);
+            else if (f.getName().matches(".*\\.(java|kt|json|xml|c|cc|cpp|cxx|h|hpp)") && f.length() < 1_000_000) out.add(f);
         }
     }
 
