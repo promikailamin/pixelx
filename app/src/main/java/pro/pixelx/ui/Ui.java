@@ -14,7 +14,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.graphics.Rect;
 import android.os.Build;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -212,13 +211,14 @@ final class Ui {
         SheetDialog previous = current != null && current.closing && current.isShowing() ? current : null;
         current = d;
         if (previous != null) scrim.setAlpha(1f);
-        hideSystemBars(w, root);
+        clearSystemBars(w, root, box);
         box.setVisibility(View.INVISIBLE);
         box.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 box.getViewTreeObserver().removeOnPreDrawListener(this);
-                box.setTranslationY(box.getHeight() + dp(16));
+                box.setTranslationY(box.getHeight()
+                        + ((ViewGroup.MarginLayoutParams) box.getLayoutParams()).bottomMargin);
                 box.setVisibility(View.VISIBLE);
                 // start on the next frame: the first one is busy building the window
                 box.postOnAnimation(() -> {
@@ -244,7 +244,8 @@ final class Ui {
         boolean closing;
 
         SheetDialog(Activity context) {
-            super(context);
+            // a full-screen theme: a floating dialog would stop at the system bars
+            super(context, android.R.style.Theme_Translucent_NoTitleBar);
         }
 
         @Override
@@ -277,39 +278,55 @@ final class Ui {
     }
 
     /**
-     * No status or navigation bar while a sheet is open; a swipe from the edge peeks at them.
-     * A window without bars is not resized for the keyboard, so {@code root} makes room itself.
+     * The status and navigation bars stay, but see-through, so the dimming runs behind them.
+     * The window then covers the whole screen, so the sheet keeps clear of the bars and the
+     * keyboard through its own margins.
      */
     @SuppressWarnings("deprecation")
-    private static void hideSystemBars(Window w, View root) {
+    private void clearSystemBars(Window w, View root, View sheet) {
+        w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            // no system tint behind the buttons
+            w.setStatusBarContrastEnforced(false);
+            w.setNavigationBarContrastEnforced(false);
+        }
+        WindowManager.LayoutParams p = w.getAttributes();
         if (Build.VERSION.SDK_INT >= 28) {
-            WindowManager.LayoutParams p = w.getAttributes();
             p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            w.setAttributes(p);
         }
         if (Build.VERSION.SDK_INT >= 30) {
+            p.setFitInsetsTypes(0);
             w.setDecorFitsSystemWindows(false);
-            WindowInsetsController bars = w.getInsetsController();
-            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            bars.hide(WindowInsets.Type.systemBars());
-            root.setOnApplyWindowInsetsListener((v, insets) -> {
-                v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.ime()).bottom);
-                return insets;
-            });
-            return;
+        } else {
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
-        View decor = w.getDecorView();
-        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-            Rect visible = new Rect();
-            root.getWindowVisibleDisplayFrame(visible);
-            int covered = root.getRootView().getHeight() - visible.bottom;
-            // smaller than this is a system bar peeking in, not the keyboard
-            int keyboard = covered > root.getRootView().getHeight() / 6 ? covered : 0;
-            if (root.getPaddingBottom() != keyboard) root.setPadding(0, 0, 0, keyboard);
+        w.setAttributes(p);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int left, top, right, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                left = i.left;
+                top = i.top;
+                right = i.right;
+                bottom = i.bottom;
+            } else {
+                // with adjustResize the bottom inset includes the keyboard
+                left = insets.getSystemWindowInsetLeft();
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            FrameLayout.LayoutParams margins = (FrameLayout.LayoutParams) sheet.getLayoutParams();
+            margins.setMargins(dp(16) + left, top, dp(16) + right, dp(16) + bottom);
+            sheet.setLayoutParams(margins);
+            return insets;
         });
     }
 
