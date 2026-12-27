@@ -105,7 +105,8 @@ dependencies {
     implementation "androidx.core:core:1.15.0"          // FileProvider for the install intent
 
     // ---- The compile toolchain, all pure-Java libraries.
-    implementation "org.eclipse.jdt:ecj:3.47.0"                 // Java source -> .class   (replaces javac)
+    // ECJ stays at 3.26.0: 3.47.0 needs java.lang.Runtime$Version, which many phones do not have.
+    implementation files("libs/ecj-3.26.0.jar")                 // Java source -> .class   (replaces javac)
     implementation "com.android.tools:r8:9.5.+"                 // .class -> .dex          (D8)
     implementation "com.android.tools.build:apksig:9.5.3"       // v1/v2/v3 APK signing
 
