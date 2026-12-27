@@ -461,7 +461,7 @@ public final class ProjectScreen implements Workspace.Screen {
         workspace.saveAll();
         List<String> list;
         try {
-            list = ProjectConfig.dependencies(workspace.project);
+            list = new ArrayList<>(ProjectConfig.dependencies(workspace.project));
         } catch (IOException e) {
             Ui.toast(ui.context, e.getMessage());
             return;
@@ -469,25 +469,33 @@ public final class ProjectScreen implements Workspace.Screen {
         Dialog[] d = new Dialog[1];
         LinearLayout box = ui.column();
         LinearLayout rows = ui.column();
-        for (String item : list) {
-            LinearLayout row = ui.row();
-            row.addView(ui.label(item, 14, ui.text), Ui.weighted(0, Ui.WRAP));
-            TextView remove = ui.key("Remove", () -> {
-                List<String> rest = new ArrayList<>(list);
-                rest.remove(item);
-                if (save(rest)) {
-                    d[0].dismiss();
-                    dependencies();
-                }
-            });
-            remove.setTextColor(ui.danger);
-            row.addView(remove);
-            rows.addView(row);
-        }
         ScrollView scroll = new ScrollView(ui.context);
         scroll.addView(rows);
-        // Long lists scroll, so the input and buttons stay on screen.
-        box.addView(scroll, Ui.size(Ui.MATCH, list.size() > 4 ? ui.dp(220) : Ui.WRAP));
+        box.addView(scroll, Ui.size(Ui.MATCH, Ui.WRAP));
+        // Rows are redrawn in place, so adding or removing doesn't reopen the sheet.
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            rows.removeAllViews();
+            for (String item : list) {
+                LinearLayout row = ui.row();
+                row.addView(ui.label(item, 14, ui.text), Ui.weighted(0, Ui.WRAP));
+                TextView remove = ui.key("Remove", () -> {
+                    List<String> rest = new ArrayList<>(list);
+                    rest.remove(item);
+                    if (save(rest)) {
+                        list.remove(item);
+                        fill[0].run();
+                    }
+                });
+                remove.setTextColor(ui.danger);
+                row.addView(remove);
+                rows.addView(row);
+            }
+            // Long lists scroll, so the input and buttons stay on screen.
+            scroll.getLayoutParams().height = list.size() > 4 ? ui.dp(220) : Ui.WRAP;
+            scroll.requestLayout();
+        };
+        fill[0].run();
         EditText input = ui.input("group:name:version", "");
         box.addView(input, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 8, 0, 12));
         LinearLayout buttons = ui.row();
@@ -502,8 +510,10 @@ public final class ProjectScreen implements Workspace.Screen {
             more.removeIf(old -> old.startsWith(library));      // a new version replaces the old
             more.add(found);
             if (save(more)) {
-                d[0].dismiss();
-                dependencies();
+                list.clear();
+                list.addAll(more);
+                input.setText("");
+                fill[0].run();
             }
         }), Ui.weighted(0, Ui.WRAP));
         buttons.addView(ui.button("Download", true, () -> {

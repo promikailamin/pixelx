@@ -15,6 +15,8 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
+import android.view.ViewTreeObserver;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -165,6 +167,8 @@ final class Ui {
     }
 
     /** A bottom sheet with side margins, a fading scrim and a slide up/down animation. */
+    private SheetDialog current;
+
     Dialog sheet(String title, View content) {
         final SheetDialog d = new SheetDialog(context);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -185,7 +189,7 @@ final class Ui {
         scrim.setOnClickListener(v -> d.dismiss());
         root.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
         FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
-        sheetParams.setMargins(dp(16), 0, dp(16), 0);
+        sheetParams.setMargins(dp(16), 0, dp(16), dp(16));
         root.addView(box, sheetParams);
 
         d.scrim = scrim;
@@ -200,24 +204,29 @@ final class Ui {
         w.setGravity(Gravity.BOTTOM);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
+        // A sheet opened from another one takes over its dimming, so the screen doesn't blink.
+        SheetDialog previous = current != null && current.closing && current.isShowing() ? current : null;
+        current = d;
+        if (previous != null) scrim.setAlpha(1f);
         box.setVisibility(View.INVISIBLE);
-        box.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        box.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
-            public void onLayoutChange(View v, int left, int top, int right, int bottom,
-                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                if (bottom - top == 0) return;
-                box.removeOnLayoutChangeListener(this);
-                if (d.closing) return;
-                box.setTranslationY(box.getHeight());
+            public boolean onPreDraw() {
+                box.getViewTreeObserver().removeOnPreDrawListener(this);
+                box.setTranslationY(box.getHeight() + dp(16));
                 box.setVisibility(View.VISIBLE);
-                box.animate().translationY(0f)
-                        .setDuration(320)
-                        .setInterpolator(new PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
-                        .start();
-                scrim.animate().alpha(1f)
-                        .setDuration(260)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
+                // start on the next frame: the first one is busy building the window
+                box.postOnAnimation(() -> {
+                    if (previous != null) previous.finishDismiss();
+                    if (d.closing) return;
+                    box.animate().translationY(0f)
+                            .setDuration(320)
+                            .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
+                            .withLayer()
+                            .start();
+                    scrim.animate().alpha(1f).setDuration(220).start();
+                });
+                return true;
             }
         });
         d.show();
@@ -241,9 +250,15 @@ final class Ui {
                 return;
             }
             closing = true;
-            sheet.animate().translationY(sheet.getHeight())
-                    .setDuration(240)
-                    .setInterpolator(new PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
+            // no second tap on a leaving sheet, and no keyboard resize after it has gone
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            InputMethodManager keyboard = getContext().getSystemService(InputMethodManager.class);
+            keyboard.hideSoftInputFromWindow(sheet.getWindowToken(), 0);
+            int margin = ((ViewGroup.MarginLayoutParams) sheet.getLayoutParams()).bottomMargin;
+            sheet.animate().translationY(sheet.getHeight() + margin)
+                    .setDuration(220)
+                    .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                    .withLayer()
                     .withEndAction(this::finishDismiss)
                     .start();
             scrim.animate().alpha(0f)
