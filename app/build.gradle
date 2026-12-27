@@ -104,11 +104,10 @@ dependencies {
 
     implementation "androidx.core:core:1.15.0"          // FileProvider for the install intent
 
-    // ---- The compile toolchain, all pure-Java libraries shipped as local jars
-    // in app/libs/ so the project builds offline without Maven downloads.
-    implementation files("libs/ecj-3.26.0.jar")                 // Java source -> .class   (replaces javac)
-    implementation files("libs/r8-9.4.26.jar")                  // .class -> .dex          (D8)
-    implementation files("libs/apksig-9.4.1.jar")               // v1/v2/v3 APK signing
+    // ---- The compile toolchain, all pure-Java libraries.
+    implementation "org.eclipse.jdt:ecj:3.47.0"                 // Java source -> .class   (replaces javac)
+    implementation "com.android.tools:r8:9.5.+"                 // .class -> .dex          (D8)
+    implementation "com.android.tools.build:apksig:9.5.3"       // v1/v2/v3 APK signing
 
     // javax.lang.model / javax.annotation.processing / javax.tools (from the JDK's java.compiler module).
     // Android has none of them, but ECJ's FileSystem class refers to javax.lang.model.SourceVersion
