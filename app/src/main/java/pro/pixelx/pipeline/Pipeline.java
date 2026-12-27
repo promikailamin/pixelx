@@ -47,6 +47,8 @@ public final class Pipeline {
         /** PKCS#8 (DER) private key and X.509 (PEM) certificate used for signing. */
         public File signing_key;
         public File signing_cert;
+        /** Needed only when the project has C/C++ in jni/. */
+        public NativeBuild.Toolchain ndk;
         public int min_sdk = 21;
         public int target_sdk = 34;
         /** ECJ compliance flag, without the dash. */
@@ -140,6 +142,14 @@ public final class Pipeline {
             dex_files.addAll(Dexer.dex_files(libs));
         }
 
+        File native_libs = new File(out, "native");
+        File jni = new File(c.project_dir, "jni");
+        if (!NativeBuild.sources(jni).isEmpty()) {
+            step("NDK: build C/C++");
+            if (c.ndk == null) throw new BuildException("This project has C/C++ in jni/: PixelX NDK is needed.");
+            NativeBuild.build(c.ndk, jni, native_libs, log, c.cancel);
+        }
+
         // 4. package + align
         step("4/5  Package + align APK");
         // Entry name -> file. The project is added last, so it replaces a library's file.
@@ -150,6 +160,7 @@ public final class Pipeline {
         }
         add_files(extras, "assets/", new File(c.project_dir, "assets"));
         add_files(extras, "lib/", new File(c.project_dir, "jniLibs"));
+        add_files(extras, "lib/", native_libs);
         File unsigned = new File(out, "app-unsigned.apk");
         ApkAssembler.assemble(new File(linked, "res.apk"), dex_files, extras, unsigned);
 

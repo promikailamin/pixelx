@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import pro.pixelx.Builder;
+import pro.pixelx.NdkPlugin;
 import pro.pixelx.R;
 import pro.pixelx.project.Projects;
 
@@ -55,6 +56,8 @@ public final class HomeScreen {
         title.setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(12));
         LinearLayout header = ui.row();
         header.addView(title, Ui.weighted(0, Ui.WRAP));
+        header.addView(ui.key("Plugins", this::plugins),
+                ui.margins(Ui.size(Ui.WRAP, Ui.WRAP), 0, 12, 4, 0));
         header.addView(ui.key("Libraries", () -> LibrariesSheet.show(ui)),
                 ui.margins(Ui.size(Ui.WRAP, Ui.WRAP), 0, 12, 16, 0));
         page.addView(header);
@@ -116,6 +119,16 @@ public final class HomeScreen {
         });
     }
 
+    private void plugins() {
+        String problem = NdkPlugin.problem(ui.context);
+        LinearLayout box = ui.column();
+        box.addView(ui.label("PixelX NDK: builds C/C++ in a project's jni folder.", 15, ui.text));
+        String state = problem != null ? problem : "Installed, version " + NdkPlugin.version(ui.context) + ".";
+        box.addView(ui.label(state, 14, problem != null ? ui.danger : ui.subtle),
+                ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 8, 0, 0));
+        ui.sheet("Plugins", box);
+    }
+
     private void newProject() {
         Dialog[] dialog = new Dialog[1];
         LinearLayout box = ui.column();
@@ -129,7 +142,10 @@ public final class HomeScreen {
         box.addView(name, Ui.size(Ui.MATCH, Ui.WRAP));
         box.addView(pkg, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 12, 0, 0));
         box.addView(error, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 4, 6, 0, 0));
-        box.addView(androidx, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 8, 0, 16));
+        box.addView(androidx, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 8, 0, 0));
+        MiSwitch cpp = ui.toggle();
+        cpp.setText("C++ (needs PixelX NDK)");
+        box.addView(cpp, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 0, 0, 16));
         pkg.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -140,7 +156,9 @@ public final class HomeScreen {
         });
         box.addView(ui.buttons(dialog, "Create", () -> {
             try {
-                File dir = Projects.create(root, name.getText().toString(), pkg.getText().toString(), androidx.isChecked());
+                String label = name.getText().toString(), id = pkg.getText().toString();
+                File dir = cpp.isChecked() ? Projects.createNative(root, label, id, androidx.isChecked())
+                        : Projects.create(root, label, id, androidx.isChecked());
                 open.accept(dir);
                 return true;
             } catch (IOException e) {

@@ -38,6 +38,29 @@ public final class Projects {
         return null;
     }
 
+    /** A project that also calls into C++ built from jni/. */
+    public static File createNative(File root, String label, String pkg, boolean androidx) throws IOException {
+        File dir = create(root, label, pkg, androidx);
+        pkg = pkg.trim();
+        File activity = new File(dir, "java/" + pkg.replace('.', '/') + "/MainActivity.java");
+        String java = read(activity)
+                .replace("import android.os.Bundle;\n", "import android.os.Bundle;\nimport android.widget.TextView;\n")
+                .replace("    @Override\n", "    static {\n        System.loadLibrary(\"app\");\n    }\n\n"
+                        + "    private native String stringFromJNI();\n\n    @Override\n")
+                .replace("setContentView(R.layout.activity_main);\n", "setContentView(R.layout.activity_main);\n"
+                        + "        TextView message = findViewById(R.id.message);\n"
+                        + "        message.setText(stringFromJNI());\n");
+        write(activity, java);
+        File layout = new File(dir, "res/layout/activity_main.xml");
+        write(layout, read(layout).replace("    <TextView\n", "    <TextView\n        android:id=\"@+id/message\"\n"));
+        String symbol = "Java_" + pkg.replace("_", "_1").replace('.', '_') + "_MainActivity_stringFromJNI";
+        write(new File(dir, "jni/app.cpp"), "#include <jni.h>\n#include <string>\n\n"
+                + "extern \"C\" JNIEXPORT jstring JNICALL\n" + symbol + "(JNIEnv *env, jobject) {\n"
+                + "    std::string text = \"Hello from C++\";\n"
+                + "    return env->NewStringUTF(text.c_str());\n}\n");
+        return dir;
+    }
+
     /** Creates a ready-to-build project below {@code root} and returns its folder. */
     public static File create(File root, String label, String pkg, boolean androidx) throws IOException {
         label = label.trim();

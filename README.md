@@ -71,6 +71,12 @@ version wins. After one download, builds work offline. Not supported: merging a 
 AndroidManifest.xml (add its permissions and components yourself), Java resources inside jars,
 `+` and SNAPSHOT versions.
 
+## C and C++
+Install the **PixelX NDK** plugin ([pixelx_ndk](https://github.com/promikailamin/pixelx_ndk)). Every
+`.c`/`.cpp` file in a project's `jni/` folder is then built into `libapp.so` (arm64, Android 7+;
+building needs Android 9+). The **C++** switch in New project creates a working example.
+CMake and `Android.mk` are not supported.
+
 ## APK size
 The release build is shrunk (`app/proguard-rules.pro`) and arm64 only. `assets/android.jar` has its
 `res/` folder removed (`zip -d android.jar "res/*"`): aapt2 only needs `resources.arsc`. Do the same
