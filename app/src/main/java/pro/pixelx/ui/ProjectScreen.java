@@ -1,5 +1,6 @@
 package pro.pixelx.ui;
 
+import android.widget.CheckBox;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
@@ -31,6 +32,7 @@ import java.util.function.Consumer;
 import pro.pixelx.R;
 import pro.pixelx.editor.CodeView;
 import pro.pixelx.pipeline.Dependencies;
+import pro.pixelx.pipeline.Libraries;
 import pro.pixelx.pipeline.ProjectConfig;
 import pro.pixelx.project.Projects;
 
@@ -430,7 +432,7 @@ public final class ProjectScreen implements Workspace.Screen {
         });
         box.addView(androidx, Ui.size(Ui.MATCH, Ui.WRAP));
 
-        dependencyButton = ui.button("Dependencies", false, this::dependencies);
+        dependencyButton = ui.button("Libraries", false, this::dependencies);
         box.addView(dependencyButton, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 10, 0, 0));
 
         LinearLayout buttons = ui.row();
@@ -457,72 +459,70 @@ public final class ProjectScreen implements Workspace.Screen {
         return box;
     }
 
+    /** Picks which of the downloaded libraries this project uses. */
     private void dependencies() {
         workspace.saveAll();
-        List<String> list;
+        List<String> chosen;
+        List<String> all;
         try {
-            list = new ArrayList<>(ProjectConfig.dependencies(workspace.project));
+            chosen = new ArrayList<>(ProjectConfig.dependencies(workspace.project));
+            all = Libraries.list(LibrariesSheet.cache(ui.context), LibrariesSheet.projects(ui.context));
         } catch (IOException e) {
             Ui.toast(ui.context, e.getMessage());
             return;
         }
+        // Listed in config.json but not downloaded, as in an imported project: still shown.
+        for (String item : chosen) if (!all.contains(item)) all.add(item);
+
         Dialog[] d = new Dialog[1];
         LinearLayout box = ui.column();
         LinearLayout rows = ui.column();
+        List<CheckBox> checks = new ArrayList<>();
+        for (String item : all) {
+            CheckBox check = new CheckBox(ui.context);
+            check.setText(item);
+            check.setTextSize(14);
+            check.setTextColor(ui.text);
+            check.setButtonTintList(ColorStateList.valueOf(ui.accent));
+            check.setChecked(chosen.contains(item));
+            check.setPadding(ui.dp(6), ui.dp(10), 0, ui.dp(10));
+            // one version of a library per project
+            check.setOnCheckedChangeListener((view, on) -> {
+                if (!on) return;
+                for (CheckBox other : checks) {
+                    if (other != view && Libraries.library(other.getText().toString()).equals(Libraries.library(item))) {
+                        other.setChecked(false);
+                    }
+                }
+            });
+            checks.add(check);
+            rows.addView(check);
+        }
+        if (all.isEmpty()) rows.addView(ui.label("No libraries downloaded yet.", 14, ui.subtle));
         ScrollView scroll = new ScrollView(ui.context);
         scroll.addView(rows);
-        box.addView(scroll, Ui.size(Ui.MATCH, Ui.WRAP));
-        // Rows are redrawn in place, so adding or removing doesn't reopen the sheet.
-        Runnable[] fill = new Runnable[1];
-        fill[0] = () -> {
-            rows.removeAllViews();
-            for (String item : list) {
-                LinearLayout row = ui.row();
-                row.addView(ui.label(item, 14, ui.text), Ui.weighted(0, Ui.WRAP));
-                TextView remove = ui.key("Remove", () -> {
-                    List<String> rest = new ArrayList<>(list);
-                    rest.remove(item);
-                    if (save(rest)) {
-                        list.remove(item);
-                        fill[0].run();
-                    }
-                });
-                remove.setTextColor(ui.danger);
-                row.addView(remove);
-                rows.addView(row);
-            }
-            // Long lists scroll, so the input and buttons stay on screen.
-            scroll.getLayoutParams().height = list.size() > 4 ? ui.dp(220) : Ui.WRAP;
-            scroll.requestLayout();
-        };
-        fill[0].run();
-        EditText input = ui.input("group:name:version", "");
-        box.addView(input, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 8, 0, 12));
+        // Long lists scroll, so the buttons stay on screen.
+        box.addView(scroll, Ui.size(Ui.MATCH, all.size() > 5 ? ui.dp(260) : Ui.WRAP));
         LinearLayout buttons = ui.row();
-        buttons.addView(ui.button("Add", false, () -> {
-            String found = Dependencies.parse(input.getText().toString());
-            if (found == null) {
-                Ui.toast(ui.context, "Enter it like com.google.code.gson:gson:2.11.0");
-                return;
-            }
-            List<String> more = new ArrayList<>(list);
-            String library = found.substring(0, found.lastIndexOf(':') + 1);
-            more.removeIf(old -> old.startsWith(library));      // a new version replaces the old
-            more.add(found);
-            if (save(more)) {
-                list.clear();
-                list.addAll(more);
-                input.setText("");
-                fill[0].run();
-            }
-        }), Ui.weighted(0, Ui.WRAP));
-        buttons.addView(ui.button("Download", true, () -> {
+        buttons.addView(ui.button("Download more", false, () -> {
             d[0].dismiss();
-            logView.setText("");
-            workspace.sync();
+            LibrariesSheet.show(ui);
+        }), Ui.weighted(0, Ui.WRAP));
+        buttons.addView(ui.button("Apply", true, () -> {
+            List<String> picked = new ArrayList<>();
+            for (CheckBox check : checks) {
+                String item = check.getText().toString();
+                // Keep lines Dependencies can't read out of config.json.
+                if (check.isChecked() && Dependencies.parse(item) != null) picked.add(item);
+            }
+            if (save(picked)) {
+                d[0].dismiss();
+                logView.setText("");
+                workspace.sync();
+            }
         }), ui.margins(Ui.weighted(0, Ui.WRAP), 12, 0, 0, 0));
-        box.addView(buttons);
-        d[0] = ui.sheet("Dependencies", box);
+        box.addView(buttons, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 12, 0, 0));
+        d[0] = ui.sheet("Project libraries", box);
     }
 
     private boolean save(List<String> dependencies) {
