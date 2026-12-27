@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 
+import pro.pixelx.Haptics;
 import pro.pixelx.pipeline.CancelToken;
 import pro.pixelx.pipeline.Dependencies;
 import pro.pixelx.pipeline.Libraries;
@@ -128,10 +129,12 @@ final class LibrariesSheet {
                         .resolve(Collections.singletonList(coordinate), lock).size();
                 Libraries.add(cache(context), projects(context), coordinate);
                 result = "Downloaded " + coordinate + " (" + count + " files)";
+                Haptics.success(context);
             } catch (CancellationException e) {
                 result = "Download stopped";
             } catch (Exception e) {
                 result = "Download failed: " + e.getMessage();
+                Haptics.failure(context);
             }
             String done = result;
             MAIN.post(() -> {
