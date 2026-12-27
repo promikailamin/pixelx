@@ -15,7 +15,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
@@ -123,7 +122,7 @@ public final class HomeScreen {
         EditText name = ui.input("App name", "My App");
         EditText pkg = ui.input("Package name", "com.example.myapp");
         TextView error = ui.label("", 13, ui.danger);
-        Switch androidx = new Switch(ui.context);
+        MiSwitch androidx = ui.toggle();
         androidx.setText("Use AndroidX (AppCompat)");
         androidx.setTextColor(ui.text);
         androidx.setTextSize(15);
