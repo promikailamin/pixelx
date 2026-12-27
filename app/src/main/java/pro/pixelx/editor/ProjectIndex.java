@@ -20,7 +20,7 @@ final class ProjectIndex {
 
     private static final Pattern CLASS = Pattern.compile("\\b(?:class|interface|enum|record)\\s+(\\w+)(?:.*?\\bextends\\s+(\\w+))?");
     private static final Pattern METHOD = Pattern.compile("^\\s*(?:(?:public|private|protected|static|final|abstract|synchronized|native|default)\\s+)*(?:<[^>]*>\\s*)?([\\w.]+(?:<.*>)?(?:\\[\\])*)\\s+(\\w+)\\s*\\(([^)]*)");
-    private static final Pattern VAR = Pattern.compile("\\b(int|long|boolean|double|float|char|byte|short|var|[A-Z]\\w*(?:\\.[A-Z]\\w*)*(?:<[^()=;]*>)?)(?:\\[\\])*\\s+([a-z_A-Z]\\w*)\\s*(?=[=;,):])");
+    private static final Pattern VAR = Pattern.compile("\\b(int|long|boolean|double|float|char|byte|short|var|(?:[a-z]\\w*\\.)*[A-Z]\\w*(?:\\.[A-Z]\\w*)*(?:<[^()=;]*>)?)(?:\\[\\])*\\s+([a-z_A-Z]\\w*)\\s*(?=[=;,):])");
 
     private volatile List<Sym> project = new ArrayList<>();
     private volatile Map<String, String> parents = new HashMap<>();
@@ -165,6 +165,8 @@ final class ProjectIndex {
         String first = chain.get(0), type = null;
         int next = 1;
         statics[0] = false;
+        // "new com." is still a name being typed, not an instance
+        if (first.startsWith("new ") && !first.endsWith("()")) first = first.substring(4);
         if (first.equals("this") || first.equals("super")) {
             type = first.equals("this") ? c.enclosing : c.up.get(c.enclosing);
         } else if (first.startsWith("new ")) {
@@ -180,6 +182,20 @@ final class ProjectIndex {
             if (type == null && Character.isUpperCase(first.charAt(0))) {
                 type = first;
                 statics[0] = true;
+            }
+            // a full class name typed in code, as in com.google.gson.Gson.
+            AndroidIndex android = AndroidIndex.get();
+            if (type == null && android != null) {
+                StringBuilder name = new StringBuilder(first);
+                for (int k = 1; k < chain.size() && !chain.get(k).endsWith("()"); k++) {
+                    name.append('.').append(chain.get(k));
+                    if (name.toString().equals(android.resolve(name.toString(), c.imports, c.wildcards, androidx))) {
+                        type = name.toString();
+                        statics[0] = true;
+                        next = k + 1;
+                        break;
+                    }
+                }
             }
         }
         for (; type != null && next < chain.size(); next++) {
@@ -260,7 +276,14 @@ final class ProjectIndex {
             if (parts.isEmpty()) return found;
             boolean[] statics = new boolean[1];
             String type = typeOf(c, parts, statics);
-            if (type == null) return found;
+            if (type == null) {                        // a package typed in code, as in com.google.
+                String path = String.join(".", parts);
+                if (path.startsWith("new ")) path = path.substring(4);
+                if (android != null && path.indexOf('(') < 0)
+                    for (String n : android.below(path + ".", prefix, LIMIT + 1, androidx))
+                        if (!n.equals(prefix)) found.add(new Sym('c', n, n, "", n, "android", false));
+                return limit(found);
+            }
             for (Sym s : members(c, type, matches, statics[0] ? Boolean.TRUE : null))
                 if (seen.add(s.name)) found.add(s);
             if (statics[0] && android != null) {       // nested classes, as in AlertDialog.Builder
@@ -284,9 +307,14 @@ final class ProjectIndex {
                             found.add(s);
                         }
                     }
-            } else if (prefix.length() >= 2 && c.enclosing != null) {
+            } else if (prefix.length() >= 2) {
+                // the start of a full name, as in "co" for com.google.gson.Gson
+                if (android != null)
+                    for (String n : android.below("", prefix, 2, androidx))
+                        if (!n.equals(prefix) && seen.add(n)) found.add(new Sym('c', n, n, "", n, "android", false));
                 // inherited calls such as setContentView or findViewById
-                for (Sym s : members(c, c.enclosing, matches, null)) if (seen.add(s.name)) found.add(s);
+                if (c.enclosing != null)
+                    for (Sym s : members(c, c.enclosing, matches, null)) if (seen.add(s.name)) found.add(s);
             }
         }
         return limit(found);
