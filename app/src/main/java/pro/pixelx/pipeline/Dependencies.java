@@ -55,6 +55,8 @@ public final class Dependencies {
 
     private static final String GOOGLE = "https://dl.google.com/dl/android/maven2/";
     private static final String CENTRAL = "https://repo1.maven.org/maven2/";
+    /** Google's copy of Maven Central, for when Central rate-limits (HTTP 429). */
+    private static final String MIRROR = "https://maven-central.storage-download.googleapis.com/maven2/";
     private static final String JITPACK = "https://jitpack.io/";
     private static final Pattern COORDINATE = Pattern.compile("[A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+");
 
@@ -85,7 +87,7 @@ public final class Dependencies {
         this(cache, log, cancel, null);
     }
 
-    /** @param repositories base URLs ending in "/", or null for Google, Maven Central and JitPack */
+    /** @param repositories base URLs ending in "/", or null for Google, Maven Central (and its mirror) and JitPack */
     public Dependencies(File cache, Logger log, CancelToken cancel, List<String> repositories) {
         this.cache = cache;
         this.log = log;
@@ -379,7 +381,7 @@ public final class Dependencies {
         String path = group.replace('.', '/') + "/" + name + "/" + version + "/" + name + "-" + version + "." + ext;
         boolean google = group.startsWith("androidx.") || group.startsWith("com.google.android") || group.startsWith("com.android");
         List<String> order = repositories != null ? repositories : google
-                ? Arrays.asList(GOOGLE, CENTRAL, JITPACK) : Arrays.asList(CENTRAL, GOOGLE, JITPACK);
+                ? Arrays.asList(GOOGLE, CENTRAL, MIRROR, JITPACK) : Arrays.asList(CENTRAL, MIRROR, GOOGLE, JITPACK);
         IOException problem = null;
         for (String repository : order) {
             cancel.check();
