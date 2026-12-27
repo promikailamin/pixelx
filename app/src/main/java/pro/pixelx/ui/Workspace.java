@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 
 import codeformatter.CodeFormatter;
 import pro.pixelx.Builder;
+import pro.pixelx.editor.AndroidIndex;
 import pro.pixelx.editor.CodeView;
 import pro.pixelx.pipeline.BuildException;
 
@@ -60,8 +61,39 @@ final class Workspace implements Builder.Listener {
         this.project = project;
     }
 
+    /** Offers the downloaded dependency classes to code completion. */
+    void loadDependencySuggestions() {
+        new Thread(() -> {
+            try {
+                AndroidIndex.useDependencies(Builder.dependency_jars(context, project));
+            } catch (IOException e) {
+                Log.e("PixelX", "No suggestions from dependencies", e);
+            }
+        }).start();
+    }
+
+    /** Downloads the dependencies listed in config.json. */
+    void sync() {
+        if (!saveAll()) return;
+        if (Builder.is_busy()) {
+            on_build_refused();
+            return;
+        }
+        start().sync().setListener(this);
+    }
+
+    private Builder start() {
+        if (builder != null) builder.setListener(null);
+        log.setLength(0);
+        apk = null;
+        building = true;
+        screen.buildChanged();
+        return builder = new Builder(context, project.getAbsolutePath());
+    }
+
     void attach(Screen screen) {
         this.screen = screen;
+        loadDependencySuggestions();
         // Reconnect to a build of this project that is running or finished earlier.
         if (project.getAbsolutePath().equals(Builder.latest_project())) {
             builder = new Builder(context, project.getAbsolutePath()).setListener(this);
@@ -218,12 +250,7 @@ final class Workspace implements Builder.Listener {
             on_build_refused();
             return;
         }
-        if (builder != null) builder.setListener(null);
-        log.setLength(0);
-        apk = null;
-        building = true;
-        screen.buildChanged();
-        builder = new Builder(context, project.getAbsolutePath()).build(androidx).setListener(this);
+        start().build(androidx).setListener(this);
     }
 
     void cancel() {
@@ -245,8 +272,9 @@ final class Workspace implements Builder.Listener {
     }
 
     @Override public void on_build_complete(File apk) {
-        this.apk = apk;
+        this.apk = apk;                 // null after a dependency download
         building = false;
+        loadDependencySuggestions();
         screen.buildChanged();
     }
 

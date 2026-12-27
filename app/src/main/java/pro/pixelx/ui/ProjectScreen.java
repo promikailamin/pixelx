@@ -30,6 +30,8 @@ import java.util.function.Consumer;
 
 import pro.pixelx.R;
 import pro.pixelx.editor.CodeView;
+import pro.pixelx.pipeline.Dependencies;
+import pro.pixelx.pipeline.ProjectConfig;
 import pro.pixelx.project.Projects;
 
 /** One project: Files, Editor and Build pages. */
@@ -69,7 +71,7 @@ public final class ProjectScreen implements Workspace.Screen {
     private TextView status, placeholder;
     private View editor;
 
-    private TextView logView, buildButton, installButton;
+    private TextView logView, buildButton, installButton, dependencyButton;
     private ScrollView logScroll;
     private Switch androidx;
 
@@ -428,6 +430,9 @@ public final class ProjectScreen implements Workspace.Screen {
         });
         box.addView(androidx, Ui.size(Ui.MATCH, Ui.WRAP));
 
+        dependencyButton = ui.button("Dependencies", false, this::dependencies);
+        box.addView(dependencyButton, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 10, 0, 0));
+
         LinearLayout buttons = ui.row();
         buildButton = ui.button("Build APK", true, () -> {
             if (workspace.building) workspace.cancel();
@@ -452,6 +457,75 @@ public final class ProjectScreen implements Workspace.Screen {
         return box;
     }
 
+    private void dependencies() {
+        workspace.saveAll();
+        List<String> list;
+        try {
+            list = ProjectConfig.dependencies(workspace.project);
+        } catch (IOException e) {
+            Ui.toast(ui.context, e.getMessage());
+            return;
+        }
+        Dialog[] d = new Dialog[1];
+        LinearLayout box = ui.column();
+        LinearLayout rows = ui.column();
+        for (String item : list) {
+            LinearLayout row = ui.row();
+            row.addView(ui.label(item, 14, ui.text), Ui.weighted(0, Ui.WRAP));
+            TextView remove = ui.key("Remove", () -> {
+                List<String> rest = new ArrayList<>(list);
+                rest.remove(item);
+                if (save(rest)) {
+                    d[0].dismiss();
+                    dependencies();
+                }
+            });
+            remove.setTextColor(ui.danger);
+            row.addView(remove);
+            rows.addView(row);
+        }
+        ScrollView scroll = new ScrollView(ui.context);
+        scroll.addView(rows);
+        // Long lists scroll, so the input and buttons stay on screen.
+        box.addView(scroll, Ui.size(Ui.MATCH, list.size() > 4 ? ui.dp(220) : Ui.WRAP));
+        EditText input = ui.input("group:name:version", "");
+        box.addView(input, ui.margins(Ui.size(Ui.MATCH, Ui.WRAP), 0, 8, 0, 12));
+        LinearLayout buttons = ui.row();
+        buttons.addView(ui.button("Add", false, () -> {
+            String found = Dependencies.parse(input.getText().toString());
+            if (found == null) {
+                Ui.toast(ui.context, "Enter it like com.google.code.gson:gson:2.11.0");
+                return;
+            }
+            List<String> more = new ArrayList<>(list);
+            String library = found.substring(0, found.lastIndexOf(':') + 1);
+            more.removeIf(old -> old.startsWith(library));      // a new version replaces the old
+            more.add(found);
+            if (save(more)) {
+                d[0].dismiss();
+                dependencies();
+            }
+        }), Ui.weighted(0, Ui.WRAP));
+        buttons.addView(ui.button("Download", true, () -> {
+            d[0].dismiss();
+            logView.setText("");
+            workspace.sync();
+        }), ui.margins(Ui.weighted(0, Ui.WRAP), 12, 0, 0, 0));
+        box.addView(buttons);
+        d[0] = ui.sheet("Dependencies", box);
+    }
+
+    private boolean save(List<String> dependencies) {
+        try {
+            ProjectConfig.set_dependencies(workspace.project, dependencies);
+        } catch (IOException e) {
+            Ui.toast(ui.context, "Could not update config.json: " + e.getMessage());
+            return false;
+        }
+        workspace.reloadFromDisk();
+        return true;
+    }
+
     private void startBuild() {
         show(BUILD);
         workspace.saveAll();
@@ -474,6 +548,7 @@ public final class ProjectScreen implements Workspace.Screen {
         run.setImageResource(workspace.building ? R.drawable.ic_stop : R.drawable.ic_play);
         run.setContentDescription(workspace.building ? "Cancel build" : "Build");
         Ui.enable(androidx, !workspace.building);
+        Ui.enable(dependencyButton, !workspace.building);
         Ui.enable(installButton, workspace.apk != null && !workspace.building);
     }
 }
