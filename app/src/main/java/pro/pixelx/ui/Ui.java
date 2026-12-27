@@ -57,6 +57,14 @@ final class Ui {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
+    MiSwitch toggle() {
+        MiSwitch s = new MiSwitch(context, dark, accent);
+        s.setTextColor(text);
+        s.setTextSize(15);
+        s.setPadding(0, 0, 0, 0);
+        return s;
+    }
+
     GradientDrawable round(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);

@@ -1,6 +1,5 @@
 package pro.pixelx.ui;
 
-import android.widget.CheckBox;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
@@ -17,7 +16,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
@@ -75,7 +73,7 @@ public final class ProjectScreen implements Workspace.Screen {
 
     private TextView logView, buildButton, installButton, dependencyButton;
     private ScrollView logScroll;
-    private Switch androidx;
+    private MiSwitch androidx;
 
     public ProjectScreen(Activity activity, File project, Runnable back, Consumer<File> install) {
         this.ui = new Ui(activity);
@@ -413,7 +411,7 @@ public final class ProjectScreen implements Workspace.Screen {
     private View buildPage() {
         LinearLayout box = ui.column();
         box.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(12));
-        androidx = new Switch(ui.context);
+        androidx = ui.toggle();
         androidx.setText("AndroidX (AppCompat)");
         androidx.setTextColor(ui.text);
         androidx.setTextSize(15);
@@ -477,19 +475,17 @@ public final class ProjectScreen implements Workspace.Screen {
         Dialog[] d = new Dialog[1];
         LinearLayout box = ui.column();
         LinearLayout rows = ui.column();
-        List<CheckBox> checks = new ArrayList<>();
+        List<MiSwitch> checks = new ArrayList<>();
         for (String item : all) {
-            CheckBox check = new CheckBox(ui.context);
+            MiSwitch check = ui.toggle();
             check.setText(item);
             check.setTextSize(14);
-            check.setTextColor(ui.text);
-            check.setButtonTintList(ColorStateList.valueOf(ui.accent));
             check.setChecked(chosen.contains(item));
-            check.setPadding(ui.dp(6), ui.dp(10), 0, ui.dp(10));
+            check.setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8));
             // one version of a library per project
             check.setOnCheckedChangeListener((view, on) -> {
                 if (!on) return;
-                for (CheckBox other : checks) {
+                for (MiSwitch other : checks) {
                     if (other != view && Libraries.library(other.getText().toString()).equals(Libraries.library(item))) {
                         other.setChecked(false);
                     }
@@ -510,7 +506,7 @@ public final class ProjectScreen implements Workspace.Screen {
         }), Ui.weighted(0, Ui.WRAP));
         buttons.addView(ui.button("Apply", true, () -> {
             List<String> picked = new ArrayList<>();
-            for (CheckBox check : checks) {
+            for (MiSwitch check : checks) {
                 String item = check.getText().toString();
                 // Keep lines Dependencies can't read out of config.json.
                 if (check.isChecked() && Dependencies.parse(item) != null) picked.add(item);
