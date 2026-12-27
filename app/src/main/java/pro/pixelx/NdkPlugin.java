@@ -43,9 +43,6 @@ public final class NdkPlugin {
         } catch (PackageManager.NameNotFoundException e) {
             return "PixelX NDK is not installed.";
         }
-        if (pm.checkSignatures(context.getPackageName(), PACKAGE) != PackageManager.SIGNATURE_MATCH) {
-            return "PixelX NDK is not signed with PixelX's key, so it is not used.";
-        }
         int api = app.metaData == null ? 0 : app.metaData.getInt(API_KEY);
         if (api < API) return "Update PixelX NDK: it is too old for this PixelX.";
         if (api > API) return "Update PixelX: it is too old for this PixelX NDK.";
