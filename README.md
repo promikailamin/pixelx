@@ -58,9 +58,11 @@ built-in/local library handling and DEX merging, AAB export, project manager UI.
 `pro.pixelx.project.Projects` writes a Java template: `AndroidManifest.xml`, `config.json`,
 `java/<package>/MainActivity.java`, `res/layout/activity_main.xml`, `res/values/strings.xml`.
 
-## Dependencies
-On the Build page, tap **Dependencies**, add `group:name:version` (or paste a Gradle line), then
-**Download**. They are stored in `config.json`:
+## Libraries
+Downloads are shared by all projects. Tap **Libraries** on the home screen, enter
+`group:name:version` (or paste a Gradle line) and tap **Download**. In a project, tap
+**Libraries** on the Build page, tick the ones it should use and tap **Apply**. The choice is
+stored in the project's `config.json`:
 
     "dependencies": ["com.google.code.gson:gson:2.11.0"]
 

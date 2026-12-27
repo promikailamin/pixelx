@@ -54,7 +54,11 @@ public final class HomeScreen {
         TextView title = ui.label("PixelX", 32, ui.text);
         title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         title.setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(12));
-        page.addView(title);
+        LinearLayout header = ui.row();
+        header.addView(title, Ui.weighted(0, Ui.WRAP));
+        header.addView(ui.key("Libraries", () -> LibrariesSheet.show(ui)),
+                ui.margins(Ui.size(Ui.WRAP, Ui.WRAP), 0, 12, 16, 0));
+        page.addView(header);
         empty = ui.label("No projects yet. Tap + to create one.", 15, ui.subtle);
         empty.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8));
         page.addView(empty);

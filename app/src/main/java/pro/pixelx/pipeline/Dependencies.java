@@ -108,6 +108,12 @@ public final class Dependencies {
      * so later builds with the same list work offline.
      */
     public List<Artifact> resolve(List<String> declared, File lock) throws Exception {
+        synchronized (Dependencies.class) {     // builds and downloads share the cache
+            return resolve_locked(declared, lock);
+        }
+    }
+
+    private List<Artifact> resolve_locked(List<String> declared, File lock) throws Exception {
         List<Artifact> known = read_lock(declared, lock);
         if (known != null) return known;
 
