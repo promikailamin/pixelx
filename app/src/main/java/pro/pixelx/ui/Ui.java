@@ -14,6 +14,10 @@ import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.graphics.Rect;
+import android.os.Build;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.view.ViewTreeObserver;
@@ -208,6 +212,7 @@ final class Ui {
         SheetDialog previous = current != null && current.closing && current.isShowing() ? current : null;
         current = d;
         if (previous != null) scrim.setAlpha(1f);
+        hideSystemBars(w, root);
         box.setVisibility(View.INVISIBLE);
         box.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
@@ -269,6 +274,43 @@ final class Ui {
         private void finishDismiss() {
             if (isShowing()) super.dismiss();
         }
+    }
+
+    /**
+     * No status or navigation bar while a sheet is open; a swipe from the edge peeks at them.
+     * A window without bars is not resized for the keyboard, so {@code root} makes room itself.
+     */
+    @SuppressWarnings("deprecation")
+    private static void hideSystemBars(Window w, View root) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams p = w.getAttributes();
+            p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(p);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController bars = w.getInsetsController();
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+                return insets;
+            });
+            return;
+        }
+        View decor = w.getDecorView();
+        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            Rect visible = new Rect();
+            root.getWindowVisibleDisplayFrame(visible);
+            int covered = root.getRootView().getHeight() - visible.bottom;
+            // smaller than this is a system bar peeking in, not the keyboard
+            int keyboard = covered > root.getRootView().getHeight() / 6 ? covered : 0;
+            if (root.getPaddingBottom() != keyboard) root.setPadding(0, 0, 0, keyboard);
+        });
     }
 
     /** Cancel + confirm. The dialog stays open when {@code confirm} returns false. */
