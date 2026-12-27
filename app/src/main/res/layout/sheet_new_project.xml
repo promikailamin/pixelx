@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+    <EditText android:id="@+id/name" style="@style/Input" android:hint="@string/app_name_hint"
+        android:text="@string/default_app_name" />
+    <EditText android:id="@+id/package_name" style="@style/Input" android:layout_marginTop="12dp"
+        android:hint="@string/package_hint" android:text="@string/default_package" />
+    <TextView android:id="@+id/error" style="@style/Label" android:textSize="13sp"
+        android:textColor="@color/danger" android:layout_marginLeft="4dp" android:layout_marginTop="6dp" />
+    <pro.pixelx.ui.MiSwitch android:id="@+id/androidx" style="@style/Switch"
+        android:layout_marginTop="8dp" android:text="@string/use_androidx" />
+    <pro.pixelx.ui.MiSwitch android:id="@+id/cpp" style="@style/Switch"
+        android:layout_marginBottom="16dp" android:text="@string/use_cpp" />
+    <include android:id="@+id/buttons" layout="@layout/sheet_buttons" />
+</LinearLayout>

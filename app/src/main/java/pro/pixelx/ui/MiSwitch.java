@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -11,11 +12,13 @@ import android.view.ViewConfiguration;
 import android.view.animation.OvershootInterpolator;
 import android.widget.CompoundButton;
 
+import pro.pixelx.R;
+
 /**
  * A Miuix-style switch: the label on the left, a pill with a round white knob on the right.
  * The knob grows while held, springs across on a tap and can be dragged.
  */
-final class MiSwitch extends CompoundButton {
+public final class MiSwitch extends CompoundButton {
     private static final int TRACK_W = 50, TRACK_H = 28, KNOB = 20;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -27,19 +30,20 @@ final class MiSwitch extends CompoundButton {
     private float downX, downPosition;
     private boolean dragging;
 
-    MiSwitch(Context context, boolean dark, int accent) {
-        super(context);
+    public MiSwitch(Context context, AttributeSet attrs) {
+        super(context, attrs);
         density = context.getResources().getDisplayMetrics().density;
-        off = dark ? 0xFF505055 : 0xFFE2E2E7;
-        on = accent;
+        off = context.getColor(R.color.switch_off);
+        on = context.getColor(R.color.accent);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setButtonDrawable(null);
-        setBackground(null);
         setClickable(true);       // a bare CompoundButton has no style to say so
         setFocusable(true);
         setGravity(Gravity.CENTER_VERTICAL);
         setMinimumHeight(px(48));
         setMinHeight(px(48));
+        // the padding from the layout, now with room for the track
+        setPadding(getPaddingLeft(), getPaddingTop(), getPaddingRight(), getPaddingBottom());
     }
 
     private int px(float dp) {

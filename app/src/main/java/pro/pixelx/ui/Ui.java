@@ -3,130 +3,48 @@ package pro.pixelx.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
-import android.content.res.ColorStateList;
-import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.text.InputType;
-import android.text.TextUtils;
-import android.view.Gravity;
 import android.os.Build;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.View;
-import android.view.inputmethod.InputMethodManager;
-import android.view.ViewTreeObserver;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
-import android.view.animation.PathInterpolator;
-import android.widget.EditText;
+import android.view.animation.Animation;
+import android.view.animation.AnimationUtils;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** The whole look of the app: colours and a few small view builders. No UI library. */
-final class Ui {
-    static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
-    static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+import pro.pixelx.R;
 
+/** What the layouts can't do by themselves: inflating them and showing bottom sheets. */
+final class Ui {
     final Activity context;
-    final boolean dark;
-    final int background, surface, field, text, subtle, accent, danger;
 
     Ui(Activity context) {
         this.context = context;
-        dark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        background = dark ? 0xFF000000 : 0xFFF5F5F7;
-        surface = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
-        field = dark ? 0xFF2C2C2E : 0xFFEDEDF0;
-        text = dark ? 0xFFF2F2F2 : 0xFF111111;
-        subtle = dark ? 0xFF98989F : 0xFF77777F;
-        accent = 0xFF3482FF;
-        danger = 0xFFE5484D;
     }
 
     int dp(int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
-    MiSwitch toggle() {
-        MiSwitch s = new MiSwitch(context, dark, accent);
-        s.setTextColor(text);
-        s.setTextSize(15);
-        s.setPadding(0, 0, 0, 0);
-        return s;
+    int color(int id) {
+        return context.getColor(id);
     }
 
-    GradientDrawable round(int color, int radius) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(radius));
-        return d;
+    /** A new view from a layout, not yet attached to anything. */
+    View inflate(int layout) {
+        return context.getLayoutInflater().inflate(layout, null);
     }
 
-    /** A rounded background with a touch ripple. Pass 0 as color for a transparent one. */
-    Drawable touch(int color, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x22000000),
-                color == 0 ? null : round(color, radius), round(Color.WHITE, radius));
-    }
-
-    LinearLayout column() {
-        LinearLayout l = new LinearLayout(context);
-        l.setOrientation(LinearLayout.VERTICAL);
-        return l;
-    }
-
-    LinearLayout row() {
-        LinearLayout l = new LinearLayout(context);
-        l.setGravity(Gravity.CENTER_VERTICAL);
-        return l;
-    }
-
-    static LinearLayout.LayoutParams size(int width, int height) {
-        return new LinearLayout.LayoutParams(width, height);
-    }
-
-    static LinearLayout.LayoutParams weighted(int width, int height) {
-        return new LinearLayout.LayoutParams(width, height, 1f);
-    }
-
-    LinearLayout.LayoutParams margins(LinearLayout.LayoutParams p, int left, int top, int right, int bottom) {
-        p.setMargins(dp(left), dp(top), dp(right), dp(bottom));
-        return p;
-    }
-
-    TextView label(String value, int sp, int color) {
-        TextView t = new TextView(context);
-        t.setText(value);
-        t.setTextSize(sp);
-        t.setTextColor(color);
-        return t;
-    }
-
-    TextView line(String value, int sp, int color) {
-        TextView t = label(value, sp, color);
-        t.setSingleLine();
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        return t;
-    }
-
-    TextView button(String value, boolean primary, Runnable click) {
-        TextView t = label(value, 16, primary ? Color.WHITE : text);
-        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(48));
-        t.setPadding(dp(16), dp(8), dp(16), dp(8));
-        t.setBackground(touch(primary ? accent : field, 14));
-        t.setOnClickListener(v -> click.run());
-        return t;
+    /** Inflates a layout as the next child of {@code parent}, keeping its layout_ attributes. */
+    View add(ViewGroup parent, int layout) {
+        View v = context.getLayoutInflater().inflate(layout, parent, false);
+        parent.addView(v);
+        return v;
     }
 
     static void enable(View v, boolean on) {
@@ -134,121 +52,54 @@ final class Ui {
         v.setAlpha(on ? 1f : 0.4f);
     }
 
-    /** A small text action for toolbars. */
-    TextView key(String value, Runnable click) {
-        TextView t = label(value, 14, accent);
-        t.setGravity(Gravity.CENTER);
-        t.setMinWidth(dp(44));
-        t.setMinHeight(dp(44));
-        t.setPadding(dp(12), 0, dp(12), 0);
-        t.setBackground(touch(0, 10));
-        t.setOnClickListener(v -> click.run());
-        return t;
-    }
-
-    ImageView icon(int drawable, int color, String description) {
-        ImageView i = new ImageView(context);
-        i.setImageResource(drawable);
-        i.setImageTintList(ColorStateList.valueOf(color));
-        i.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        i.setContentDescription(description);
-        return i;
-    }
-
-    ImageView iconButton(int drawable, String description, Runnable click) {
-        ImageView i = icon(drawable, text, description);
-        i.setPadding(dp(12), dp(12), dp(12), dp(12));
-        i.setBackground(touch(0, 24));
-        i.setOnClickListener(v -> click.run());
-        return i;
-    }
-
-    EditText input(String hint, String value) {
-        EditText e = new EditText(context);
-        e.setHint(hint);
-        e.setText(value);
-        e.setSingleLine();
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        e.setTextSize(16);
-        e.setTextColor(text);
-        e.setHintTextColor(subtle);
-        e.setPadding(dp(14), dp(12), dp(14), dp(12));
-        e.setBackground(round(field, 12));
-        return e;
-    }
-
-    /** A bottom sheet with side margins, a fading scrim and a slide up/down animation. */
     private SheetDialog current;
 
+    /** A floating bottom sheet with a fading scrim; see res/layout/sheet.xml and res/anim. */
     Dialog sheet(String title, View content) {
         final SheetDialog d = new SheetDialog(context);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = column();
-        box.setPadding(dp(20), dp(20), dp(20), dp(20));
-        box.setBackground(round(surface, 28));
-        box.setClickable(true);
-        TextView head = label(title, 19, text);
-        head.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        head.setPadding(0, 0, 0, dp(16));
-        box.addView(head);
-        box.addView(content, size(MATCH, WRAP));
-
-        FrameLayout root = new FrameLayout(context);
-        View scrim = new View(context);
-        scrim.setBackgroundColor(0x80000000);
-        scrim.setAlpha(0f);
+        View root = inflate(R.layout.sheet);
+        View scrim = root.findViewById(R.id.scrim);
+        View holder = root.findViewById(R.id.holder);
+        ((TextView) root.findViewById(R.id.title)).setText(title);
+        ((FrameLayout) root.findViewById(R.id.content)).addView(content, ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
         scrim.setOnClickListener(v -> d.dismiss());
-        root.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
-        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
-        sheetParams.setMargins(dp(16), 0, dp(16), dp(16));
-        root.addView(box, sheetParams);
 
         d.scrim = scrim;
-        d.sheet = box;
+        d.holder = holder;
         d.setContentView(root);
         Window w = d.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         w.setDimAmount(0f);
         w.setWindowAnimations(0);
-        w.setLayout(MATCH, MATCH);
-        w.setGravity(Gravity.BOTTOM);
+        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         // A sheet opened from another one takes over its dimming, so the screen doesn't blink.
         SheetDialog previous = current != null && current.closing && current.isShowing() ? current : null;
         current = d;
-        if (previous != null) scrim.setAlpha(1f);
-        clearSystemBars(w, root, box);
-        box.setVisibility(View.INVISIBLE);
-        box.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                box.getViewTreeObserver().removeOnPreDrawListener(this);
-                box.setTranslationY(box.getHeight()
-                        + ((ViewGroup.MarginLayoutParams) box.getLayoutParams()).bottomMargin);
-                box.setVisibility(View.VISIBLE);
-                // start on the next frame: the first one is busy building the window
-                box.postOnAnimation(() -> {
-                    if (previous != null) previous.finishDismiss();
-                    if (d.closing) return;
-                    box.animate().translationY(0f)
-                            .setDuration(320)
-                            .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f))
-                            .withLayer()
-                            .start();
-                    scrim.animate().alpha(1f).setDuration(220).start();
-                });
-                return true;
+        if (previous != null) scrim.setVisibility(View.VISIBLE);
+        clearSystemBars(w, root, holder);
+        d.show();
+        // start on the next frame: the first one is busy building the window
+        holder.postOnAnimation(() -> {
+            if (previous != null) previous.finishDismiss();
+            if (d.closing) return;
+            holder.setVisibility(View.VISIBLE);
+            holder.startAnimation(AnimationUtils.loadAnimation(context, R.anim.sheet_in));
+            if (previous == null) {
+                scrim.setVisibility(View.VISIBLE);
+                scrim.startAnimation(AnimationUtils.loadAnimation(context, R.anim.scrim_in));
             }
         });
-        d.show();
         return d;
     }
 
     /** Slides down before removing the dialog window; the scrim fades at the same time. */
     private static final class SheetDialog extends Dialog {
-        View scrim, sheet;
+        View scrim, holder;
         boolean closing;
 
         SheetDialog(Activity context) {
@@ -259,7 +110,8 @@ final class Ui {
         @Override
         public void dismiss() {
             if (closing) return;
-            if (!isShowing() || sheet == null || sheet.getHeight() == 0) {
+            if (!isShowing() || holder == null || holder.getVisibility() != View.VISIBLE) {
+                closing = true;
                 super.dismiss();
                 return;
             }
@@ -267,17 +119,16 @@ final class Ui {
             // no second tap on a leaving sheet, and no keyboard resize after it has gone
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
             InputMethodManager keyboard = getContext().getSystemService(InputMethodManager.class);
-            keyboard.hideSoftInputFromWindow(sheet.getWindowToken(), 0);
-            int margin = ((ViewGroup.MarginLayoutParams) sheet.getLayoutParams()).bottomMargin;
-            sheet.animate().translationY(sheet.getHeight() + margin)
-                    .setDuration(220)
-                    .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
-                    .withLayer()
-                    .withEndAction(this::finishDismiss)
-                    .start();
-            scrim.animate().alpha(0f)
-                    .setDuration(200)
-                    .start();
+            keyboard.hideSoftInputFromWindow(holder.getWindowToken(), 0);
+            Animation out = AnimationUtils.loadAnimation(getContext(), R.anim.sheet_out);
+            out.setAnimationListener(new Animation.AnimationListener() {
+                @Override public void onAnimationStart(Animation a) {}
+                @Override public void onAnimationRepeat(Animation a) {}
+                // not from inside the drawing pass that ends the animation
+                @Override public void onAnimationEnd(Animation a) { holder.post(SheetDialog.this::finishDismiss); }
+            });
+            holder.startAnimation(out);
+            scrim.startAnimation(AnimationUtils.loadAnimation(getContext(), R.anim.scrim_out));
         }
 
         private void finishDismiss() {
@@ -291,7 +142,7 @@ final class Ui {
      * keyboard through its own margins.
      */
     @SuppressWarnings("deprecation")
-    private void clearSystemBars(Window w, View root, View sheet) {
+    private void clearSystemBars(Window w, View root, View holder) {
         w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
                 | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
@@ -331,33 +182,30 @@ final class Ui {
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            FrameLayout.LayoutParams margins = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            margins.setMargins(dp(16) + left, top, dp(16) + right, dp(16) + bottom);
-            sheet.setLayoutParams(margins);
+            int gap = context.getResources().getDimensionPixelSize(R.dimen.sheet_gap);
+            holder.setPadding(gap + left, top, gap + right, gap + bottom);
             return insets;
         });
     }
 
-    /** Cancel + confirm. The dialog stays open when {@code confirm} returns false. */
-    View buttons(Dialog[] dialog, String confirmText, java.util.function.BooleanSupplier confirm) {
-        LinearLayout row = row();
-        row.addView(button("Cancel", false, () -> dialog[0].dismiss()), weighted(0, WRAP));
-        row.addView(button(confirmText, true, () -> {
+    /** Wires up an included sheet_buttons row. The dialog stays open when {@code confirm} returns false. */
+    void buttons(View row, Dialog[] dialog, String confirmText, java.util.function.BooleanSupplier confirm) {
+        row.findViewById(R.id.cancel).setOnClickListener(v -> dialog[0].dismiss());
+        TextView ok = row.findViewById(R.id.confirm);
+        ok.setText(confirmText);
+        ok.setOnClickListener(v -> {
             if (confirm.getAsBoolean()) dialog[0].dismiss();
-        }), margins(weighted(0, WRAP), 12, 0, 0, 0));
-        return row;
+        });
     }
 
     void confirm(String title, String summary, String action, Runnable run) {
         Dialog[] d = new Dialog[1];
-        LinearLayout box = column();
-        TextView t = label(summary, 15, subtle);
-        t.setPadding(0, 0, 0, dp(16));
-        box.addView(t);
-        box.addView(buttons(d, action, () -> {
+        View box = inflate(R.layout.sheet_confirm);
+        ((TextView) box.findViewById(R.id.summary)).setText(summary);
+        buttons(box.findViewById(R.id.buttons), d, action, () -> {
             run.run();
             return true;
-        }));
+        });
         d[0] = sheet(title, box);
     }
 

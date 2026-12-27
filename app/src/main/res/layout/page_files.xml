@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp" android:layout_marginBottom="6dp">
+        <TextView android:id="@+id/new_file" style="@style/Button" android:layout_width="0dp"
+            android:layout_weight="1" android:text="@string/new_file" />
+        <TextView android:id="@+id/new_folder" style="@style/Button" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_marginLeft="8dp" android:text="@string/new_folder" />
+    </LinearLayout>
+    <ListView android:id="@+id/tree" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:divider="@null" />
+</LinearLayout>

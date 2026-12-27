@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PixelX</string>
+    <string name="plugins">Plugins</string>
+    <string name="libraries">Libraries</string>
+    <string name="no_projects">No projects yet. Tap + to create one.</string>
+    <string name="new_project">New project</string>
+    <string name="delete">Delete</string>
+    <string name="projects">Projects</string>
+    <string name="build">Build</string>
+    <string name="tab_files">Files</string>
+    <string name="tab_editor">Editor</string>
+    <string name="new_file">New file</string>
+    <string name="new_folder">New folder</string>
+    <string name="file_actions">File actions</string>
+    <string name="open_a_file">Open a file from the Files tab</string>
+    <string name="save">Save</string>
+    <string name="undo">Undo</string>
+    <string name="format">Format</string>
+    <string name="select_all">Select all</string>
+    <string name="copy">Copy</string>
+    <string name="cut">Cut</string>
+    <string name="paste">Paste</string>
+    <string name="tab_key">Tab</string>
+    <string name="close_tab">×</string>
+    <string name="androidx">AndroidX (AppCompat)</string>
+    <string name="use_androidx">Use AndroidX (AppCompat)</string>
+    <string name="use_cpp">C++ (needs PixelX NDK)</string>
+    <string name="build_apk">Build APK</string>
+    <string name="install">Install</string>
+    <string name="cancel">Cancel</string>
+    <string name="apply">Apply</string>
+    <string name="download">Download</string>
+    <string name="download_more">Download more</string>
+    <string name="remove">Remove</string>
+    <string name="app_name_hint">App name</string>
+    <string name="default_app_name">My App</string>
+    <string name="package_hint">Package name</string>
+    <string name="default_package">com.example.myapp</string>
+    <string name="name_hint">Name</string>
+    <string name="coordinate_hint">group:name:version</string>
+    <string name="no_downloads">Nothing downloaded yet.</string>
+    <string name="no_libraries">No libraries downloaded yet.</string>
+    <string name="plugin_about">PixelX NDK: builds C/C++ in a project\'s jni folder.</string>
+</resources>

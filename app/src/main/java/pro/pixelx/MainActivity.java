@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
     private void colorSystemBars() {
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        int color = dark ? 0xFF000000 : 0xFFF5F5F7;
+        int color = getColor(R.color.background);
         Window window = getWindow();
         window.setStatusBarColor(color);
         window.setNavigationBarColor(color);

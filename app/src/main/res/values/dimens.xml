@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="sheet_gap">12dp</dimen>
+    <dimen name="sheet_radius">36dp</dimen>
+    <dimen name="sheet_padding">20dp</dimen>
+</resources>
