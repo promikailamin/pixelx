@@ -125,6 +125,7 @@ public final class Pipeline {
                     tmp -> Aapt2.compile(c.aapt2, dir, new File(tmp, "res.zip"), log, c.cancel));
             compiled.add(new File(result, "res.zip"));
         }
+        boolean minify = Boolean.TRUE.equals(config.flag("minify"));
         List<String> aapt2_args = config.list("aapt2Args");
         if (config.application_id != null) {
             aapt2_args.add("--rename-manifest-package");
@@ -132,10 +133,16 @@ public final class Pipeline {
         }
         final int min = min_sdk, target = target_sdk;
         String link_key = BuildCache.key(c.aapt2.length(), android_jar.length(), min, target,
-                lib_packages, aapt2_args, manifest_to_link, compiled);
-        File linked = cache.get("link", link_key, 4, tmp -> Aapt2.link(c.aapt2, android_jar, manifest_to_link,
-                compiled, lib_packages, new File(tmp, "gen"), new File(tmp, "res.apk"),
-                min, target, aapt2_args, log, c.cancel));
+                lib_packages, aapt2_args, manifest_to_link, compiled, minify);
+        File linked = cache.get("link", link_key, 4, tmp -> {
+            List<String> args = new ArrayList<>(aapt2_args);
+            if (minify) {                   // keep rules for the classes the manifest and layouts name
+                args.add("--proguard");
+                args.add(new File(tmp, "aapt-rules.pro").getPath());
+            }
+            Aapt2.link(c.aapt2, android_jar, manifest_to_link, compiled, lib_packages,
+                    new File(tmp, "gen"), new File(tmp, "res.apk"), min, target, args, log, c.cancel);
+        });
         File gen = new File(linked, "gen");
 
         // 2 + 3. the project's own code: skipped when neither sources, R.java nor libraries changed
@@ -148,26 +155,50 @@ public final class Pipeline {
         List<String> ecj_args = config.list("ecjArgs");
         String libs_key = BuildCache.key(android_jar.length(), min, lib_jars);
         String code_key = BuildCache.key(java_version, ecj_args, libs_key, c.extra_libs, sources);
-        File code = cache.get("project_dex", code_key, 4, tmp -> {
+        File code = cache.get("project_dex", BuildCache.key(code_key, minify), 4, tmp -> {
             step("2/5  ECJ: compile Java");
             File classes = new File(tmp, "classes");
             Files2.mkdirs(classes);
             JavaCompiler.compile(sources, classpath(android_jar), classes, java_version, ecj_args, log);
+            if (Files2.list_recursively(classes, ".class").isEmpty()) {
+                throw new BuildException("No .class files were produced");
+            }
+            if (minify) return;         // R8 takes the classes, together with the libraries
 
             step("3/5  D8: dex the project");
-            List<File> class_files = Files2.list_recursively(classes, ".class");
-            if (class_files.isEmpty()) throw new BuildException("No .class files were produced");
             File dex = new File(tmp, "dex");
             Files2.mkdirs(dex);
-            Dexer.run(class_files, lib_jars, android_jar, dex, min);
+            Dexer.run(Files2.list_recursively(classes, ".class"), lib_jars, android_jar, dex, min);
         });
-        List<File> dex_files = new ArrayList<>(Dexer.dex_files(new File(code, "dex")));
-
-        if (!lib_jars.isEmpty()) {
-            step("D8: libraries");
-            File libs = cache.get("lib_dex", libs_key, 3, tmp ->
-                    Dexer.run(lib_jars, new ArrayList<>(), android_jar, tmp, min));
-            dex_files.addAll(Dexer.dex_files(libs));
+        List<File> dex_files = new ArrayList<>();
+        if (minify) {
+            step("3/5  R8: shrink and dex");
+            List<File> rules = new ArrayList<>(config.files(c.project_dir, "proguardFiles"));
+            if (rules.isEmpty()) {
+                File own = new File(c.project_dir, "proguard-rules.pro");
+                if (own.isFile()) rules.add(own);
+            }
+            for (File f : rules) if (!f.isFile()) throw new BuildException("Missing proguard file " + f);
+            rules.add(new File(linked, "aapt-rules.pro"));
+            rules.addAll(Shrinker.library_rules(lib_dirs, lib_jars, new File(c.work_dir, "rules")));
+            String shrink_key = BuildCache.key(code_key, rules);
+            File shrunk = cache.get("r8", shrink_key, 2, tmp -> {
+                List<File> program = new ArrayList<>(Files2.list_recursively(new File(code, "classes"), ".class"));
+                program.addAll(lib_jars);
+                Shrinker.run(program, c.extra_libs, android_jar, rules,
+                        new File(tmp, "dex"), new File(tmp, "mapping.txt"), min, log);
+            });
+            dex_files.addAll(Dexer.dex_files(new File(shrunk, "dex")));
+            Files.copy(new File(shrunk, "mapping.txt").toPath(), new File(out, "mapping.txt").toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            dex_files.addAll(Dexer.dex_files(new File(code, "dex")));
+            if (!lib_jars.isEmpty()) {
+                step("D8: libraries");
+                File libs = cache.get("lib_dex", libs_key, 3, tmp ->
+                        Dexer.run(lib_jars, new ArrayList<>(), android_jar, tmp, min));
+                dex_files.addAll(Dexer.dex_files(libs));
+            }
         }
 
         File native_libs = new File(out, "native");
@@ -200,7 +231,9 @@ public final class Pipeline {
         // 5. sign (always: the signature covers the whole APK)
         step("5/5  Sign APK (v1+v2+v3)");
         File signed = new File(out, "app-signed.apk");
-        Signer.sign(unsigned, signed, c.signing_key, c.signing_cert);
+        Map<String, Object> signing = config.object("signing");
+        if (signing.isEmpty()) Signer.sign(unsigned, signed, c.signing_key, c.signing_cert);
+        else Signer.sign(unsigned, signed, c.project_dir, signing);
         //noinspection ResultOfMethodCallIgnored
         unsigned.delete();
         c.cancel.check();

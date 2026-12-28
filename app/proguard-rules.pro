@@ -13,15 +13,8 @@
 -keep class javax.** { *; }
 -keep class com.android.apksig.** { *; }
 
-# Of the R8 jar only D8 is used; the shrinker half can go.
--keep class com.android.tools.r8.D8 { *; }
--keep class com.android.tools.r8.D8Command { *; }
--keep class com.android.tools.r8.D8Command$Builder { *; }
--keep class com.android.tools.r8.CompilationMode { *; }
--keep class com.android.tools.r8.OutputMode { *; }
-
-# D8 finds its thread pool implementation by name (ServiceLoader).
--keep class com.android.tools.r8.threading.** { *; }
+# D8 and R8 stay whole: R8 finds many of its own classes in ways shrinking cannot follow.
+-keep class com.android.tools.r8.** { *; }
 
 # Desktop-only classes the compilers mention but never reach on a phone.
 -dontwarn **

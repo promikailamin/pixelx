@@ -22,7 +22,38 @@ import java.util.Map;
 public final class NativeBuild {
     /** The oldest Android the native library runs on. */
     public static final int MIN_SDK = 24;
-    private static final String TARGET = "aarch64-linux-android" + MIN_SDK;
+    /** One Android ABI: its sysroot folder, clang's target and CMake's processor name. */
+    private static final class Abi {
+        final String name, triple, target, processor;
+
+        private Abi(String name, String triple, String target, String processor) {
+            this.name = name;
+            this.triple = triple;
+            this.target = target + MIN_SDK;
+            this.processor = processor;
+        }
+    }
+
+    private static final Abi[] ABIS = {
+            new Abi("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android", "aarch64"),
+            new Abi("armeabi-v7a", "arm-linux-androideabi", "armv7a-linux-androideabi", "armv7-a"),
+            new Abi("x86", "i686-linux-android", "i686-linux-android", "i686"),
+            new Abi("x86_64", "x86_64-linux-android", "x86_64-linux-android", "x86_64")};
+
+    /** The ABIs config.json asks for; arm64 alone when it says nothing. */
+    private static List<Abi> abis(Toolchain tools, List<String> names) throws BuildException {
+        List<Abi> out = new ArrayList<>();
+        for (String name : names.isEmpty() ? Arrays.asList("arm64-v8a") : names) {
+            Abi found = null;
+            for (Abi abi : ABIS) if (abi.name.equals(name)) found = abi;
+            if (found == null) throw new BuildException("Unknown ABI in abiFilters: " + name);
+            if (!new File(tools.root, "sysroot/usr/lib/" + found.triple).isDirectory()) {
+                throw new BuildException("Update the PixelX NDK plugin: it cannot build " + name);
+            }
+            out.add(found);
+        }
+        return out;
+    }
 
     public static final class Toolchain {
         /** clang, clang++, ld.lld, llvm-strip and, with CMake, cmake, ninja, llvm-ar, llvm-ranlib. */
@@ -47,6 +78,7 @@ public final class NativeBuild {
     public static final class Options {
         List<String> c_flags, cpp_flags, ld_flags, cmake_args;
         String c_standard, cpp_standard, name;
+        List<String> abis;
 
         static Options of(ProjectConfig config) {
             Options o = new Options();
@@ -57,6 +89,7 @@ public final class NativeBuild {
             o.c_standard = config.string("cStandard", null);
             o.cpp_standard = config.string("cppStandard", null);
             o.name = config.string("libraryName", "app");
+            o.abis = config.list("abiFilters");
             return o;
         }
     }
@@ -88,24 +121,30 @@ public final class NativeBuild {
     }
 
     /**
-     * Writes the libraries into {@code into/arm64-v8a/}. {@code work} is kept between builds, so
+     * Writes the libraries into {@code into/<abi>/}. {@code work} is kept between builds, so
      * CMake only recompiles what changed.
      */
     public static void build(Toolchain tools, File jni, File into, File work, Options options,
                              Logger log, CancelToken cancel) throws Exception {
         Files2.delete_recursively(into);
-        if (new File(jni, "CMakeLists.txt").isFile()) {
-            cmake(tools, jni, into, work, options, log, cancel);
-            return;
+        boolean cmake = new File(jni, "CMakeLists.txt").isFile();
+        for (Abi abi : abis(tools, options.abis)) {
+            log.log("-- " + abi.name);
+            if (cmake) cmake(tools, abi, jni, into, new File(work, abi.name), options, log, cancel);
+            else clang(tools, abi, jni, into, options, log, cancel);
         }
+    }
+
+    private static void clang(Toolchain tools, Abi abi, File jni, File into, Options options,
+                              Logger log, CancelToken cancel) throws Exception {
         File objects = new File(into.getParentFile(), "objects");
         Files2.delete_recursively(objects);
         Files2.mkdirs(objects);
-        File lib = new File(into, "arm64-v8a/lib" + options.name + ".so");
+        File lib = new File(into, abi.name + "/lib" + options.name + ".so");
         Files2.mkdirs(lib.getParentFile());
 
         List<String> common = Arrays.asList(
-                "--target=" + TARGET,
+                "--target=" + abi.target,
                 "--sysroot=" + new File(tools.root, "sysroot"),
                 "-resource-dir", resource_dir(tools.root).getPath());
 
@@ -156,14 +195,14 @@ public final class NativeBuild {
         log.log(lib.getName() + ": " + lib.length() / 1024 + " KB");
     }
 
-    private static void cmake(Toolchain tools, File jni, File into, File work, Options options,
+    private static void cmake(Toolchain tools, Abi abi, File jni, File into, File work, Options options,
                               Logger log, CancelToken cancel) throws Exception {
         if (tools.cmake == null) {
             throw new BuildException("This project uses CMake: update the PixelX NDK plugin.");
         }
         File build = new File(work, "build"), libs = new File(work, "libs");
         // The arguments are part of the stamp: a removed -D would otherwise stay in CMake's cache.
-        String toolchain = toolchain_file(tools, options) + "# " + options.cmake_args + "\n";
+        String toolchain = toolchain_file(tools, abi, options) + "# " + options.cmake_args + "\n";
         // A changed toolchain (the plugin moves when updated) makes CMake's cache useless.
         File stamp = new File(work, "toolchain.cmake");
         if (!stamp.isFile() || !toolchain.equals(new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.UTF_8))) {
@@ -192,10 +231,10 @@ public final class NativeBuild {
             for (File f : Files2.list_recursively(libs, "")) if (f.getName().endsWith(".so")) built.add(f);
         }
         if (built.isEmpty()) throw new BuildException("CMake made no shared library (add_library(... SHARED ...))");
-        File abi = new File(into, "arm64-v8a");
-        Files2.mkdirs(abi);
+        File folder = new File(into, abi.name);
+        Files2.mkdirs(folder);
         for (File f : built) {
-            File lib = new File(abi, f.getName());
+            File lib = new File(folder, f.getName());
             Files.copy(f.toPath(), lib.toPath(), StandardCopyOption.REPLACE_EXISTING);
             run(tools, work, log, cancel, Arrays.asList(
                     new File(tools.bin, "llvm-strip").getPath(), "--strip-unneeded", lib.getPath()));
@@ -203,28 +242,28 @@ public final class NativeBuild {
         }
     }
 
-    /** Tells CMake how to compile for the phone. */
     /** "c++20", "gnu++20" or "20" -> "20". */
     private static String number(String standard) {
         return standard.replaceAll("^[A-Za-z+]*", "");
     }
 
-    private static String toolchain_file(Toolchain tools, Options options) throws BuildException {
+    /** Tells CMake how to compile for the phone. */
+    private static String toolchain_file(Toolchain tools, Abi abi, Options options) throws BuildException {
         File sysroot = new File(tools.root, "sysroot");
         String resource = "-resource-dir \"" + resource_dir(tools.root).getPath() + "\"";
         StringBuilder out = new StringBuilder();
         // "Linux", not "Android": CMake's Android mode insists on a full desktop NDK layout.
         set(out, "CMAKE_SYSTEM_NAME", "Linux");
-        set(out, "CMAKE_SYSTEM_PROCESSOR", "aarch64");
+        set(out, "CMAKE_SYSTEM_PROCESSOR", abi.processor);
         set(out, "ANDROID", "TRUE");
-        set(out, "ANDROID_ABI", "arm64-v8a");
-        set(out, "CMAKE_ANDROID_ARCH_ABI", "arm64-v8a");
+        set(out, "ANDROID_ABI", abi.name);
+        set(out, "CMAKE_ANDROID_ARCH_ABI", abi.name);
         set(out, "ANDROID_PLATFORM", "android-" + MIN_SDK);
         set(out, "CMAKE_SYSROOT", sysroot.getPath());
         for (String language : new String[]{"C", "CXX", "ASM"}) {
             set(out, "CMAKE_" + language + "_COMPILER",
                     new File(tools.bin, language.equals("CXX") ? "clang++" : "clang").getPath());
-            set(out, "CMAKE_" + language + "_COMPILER_TARGET", TARGET);
+            set(out, "CMAKE_" + language + "_COMPILER_TARGET", abi.target);
             List<String> extra = language.equals("C") ? options.c_flags
                     : language.equals("CXX") ? options.cpp_flags : new ArrayList<>();
             set(out, "CMAKE_" + language + "_FLAGS_INIT", (resource + " " + String.join(" ", extra)).trim());
@@ -238,8 +277,8 @@ public final class NativeBuild {
                 + String.join(" ", options.ld_flags);
         for (String kind : new String[]{"EXE", "SHARED", "MODULE"}) set(out, "CMAKE_" + kind + "_LINKER_FLAGS_INIT", link);
         // find_library(log) and friends
-        set(out, "CMAKE_LIBRARY_ARCHITECTURE", "aarch64-linux-android");
-        set(out, "CMAKE_SYSTEM_LIBRARY_PATH", "/usr/lib/aarch64-linux-android/" + MIN_SDK);
+        set(out, "CMAKE_LIBRARY_ARCHITECTURE", abi.triple);
+        set(out, "CMAKE_SYSTEM_LIBRARY_PATH", "/usr/lib/" + abi.triple + "/" + MIN_SDK);
         set(out, "CMAKE_FIND_ROOT_PATH", sysroot.getPath());
         set(out, "CMAKE_FIND_ROOT_PATH_MODE_PROGRAM", "NEVER");
         set(out, "CMAKE_FIND_ROOT_PATH_MODE_LIBRARY", "ONLY");
