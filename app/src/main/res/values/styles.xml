@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PixelX" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.PixelX" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/bar</item>
+        <item name="android:navigationBarColor">@color/background</item>
         <item name="android:windowBackground">@color/background</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
@@ -59,16 +61,6 @@
         <item name="android:background">@drawable/bg_icon</item>
     </style>
 
-    <style name="Tab">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">36dp</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:gravity">center</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:textColor">@color/tab_text</item>
-        <item name="android:background">@drawable/bg_tab</item>
-    </style>
-
     <style name="Input">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
@@ -86,5 +78,10 @@
 
     <style name="Switch" parent="Label">
         <item name="android:padding">0dp</item>
+    </style>
+    <style name="BarButton" parent="IconButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">52dp</item>
     </style>
 </resources>

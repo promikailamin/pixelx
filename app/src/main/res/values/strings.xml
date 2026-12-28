@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PixelX</string>
+    <string name="menu">Menu</string>
+    <string name="forward">Forward</string>
+    <string name="back">Back</string>
+    <string name="up">Up</string>
+    <string name="swap">Show this folder on the other side</string>
+    <string name="add">New</string>
+    <string name="redo">Redo</string>
+    <string name="utf8">UTF-8</string>
+    <string name="close">Close</string>
     <string name="plugins">Plugins</string>
     <string name="libraries">Libraries</string>
     <string name="no_projects">No projects yet. Tap + to create one.</string>

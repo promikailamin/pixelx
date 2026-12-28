@@ -27,6 +27,7 @@ public class CodeView extends View {
     private final GestureDetector gestures;
     private final ScaleGestureDetector zoom;
     private final ArrayDeque<Object[]> undo = new ArrayDeque<>();
+    private final ArrayDeque<Object[]> redo = new ArrayDeque<>();
     private final float dp;
     private final ConnectorEngine connector;
     private final IdentEngine ident = new IdentEngine();
@@ -197,6 +198,8 @@ public class CodeView extends View {
             g.drawLine(lx, a, gw, a, p);
             g.drawLine(lx, z, gw, z, p);
         }
+        p.setColor(Theme.GUTTER_BG);
+        g.drawRect(0, 0, gw - cw / 2, getHeight(), p);
         for (int i = first; i <= last; i++) {
             p.setColor(i == row ? Theme.GUTTER_ACTIVE : Theme.GUTTER);
             String num = String.valueOf(i + 1);
@@ -367,6 +370,7 @@ public class CodeView extends View {
     private void save() {
         if (undo.size() >= 100) undo.removeFirst();
         undo.addLast(new Object[]{getText(), row, col});
+        redo.clear();
     }
 
     private void edited() { dirty = true; modified = true; reveal(); notifyChanged(); }
@@ -770,9 +774,14 @@ public class CodeView extends View {
         return true;
     }
 
-    public void undo() {
-        Object[] u = undo.pollLast();
+    public void undo() { step(undo, redo); }
+
+    public void redo() { step(redo, undo); }
+
+    private void step(ArrayDeque<Object[]> from, ArrayDeque<Object[]> to) {
+        Object[] u = from.pollLast();
         if (u == null) return;
+        to.addLast(new Object[]{getText(), row, col});
         fill((String) u[0]);
         row = (Integer) u[1]; col = (Integer) u[2];
         composing = 0;
@@ -794,6 +803,7 @@ public class CodeView extends View {
         row = col = composing = 0; sx = sy = 0;
         modified = false;
         undo.clear();
+        redo.clear();
         notifyChanged();
     }
 
@@ -819,6 +829,8 @@ public class CodeView extends View {
         edited();
     }
     public String position() { return "Ln " + (row + 1) + ", Col " + (col + 1) + "  " + ident.scope(lines, row, lang); }
+    /** "line:column", both from 1. */
+    public String lineColumn() { return (row + 1) + ":" + (col + 1); }
     public void indent() {
         if (items.isEmpty()) insert(ident.unit());
         else accept(items.get(0));

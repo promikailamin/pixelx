@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingLeft="12dp"
-    android:paddingRight="12dp" android:paddingTop="5dp" android:paddingBottom="5dp">
-    <LinearLayout android:id="@+id/card" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:gravity="center_vertical" android:paddingLeft="18dp" android:paddingRight="8dp"
-        android:paddingTop="14dp" android:paddingBottom="14dp" android:background="@drawable/bg_card">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/name" style="@style/Line" android:textSize="17sp" />
-            <TextView android:id="@+id/package_name" style="@style/Line" android:textSize="13sp"
-                android:textColor="@color/subtle" />
-        </LinearLayout>
-        <TextView android:id="@+id/delete" style="@style/Key" android:textColor="@color/danger"
-            android:text="@string/delete" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical"
+    android:paddingLeft="14dp" android:paddingRight="8dp" android:paddingTop="8dp"
+    android:paddingBottom="8dp" android:background="@drawable/bg_row" android:id="@+id/card">
+    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:padding="11dp"
+        android:background="@drawable/bg_tile" android:src="@drawable/ic_folder" android:tint="@color/text" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:layout_marginLeft="12dp" android:orientation="vertical">
+        <TextView android:id="@+id/name" style="@style/Line" android:textSize="16sp" />
+        <TextView android:id="@+id/package_name" style="@style/Line" android:textSize="12sp"
+            android:textColor="@color/subtle" />
     </LinearLayout>
-</FrameLayout>
+    <TextView android:id="@+id/delete" style="@style/Key" android:textColor="@color/danger"
+        android:text="@string/delete" android:focusable="false" />
+</LinearLayout>

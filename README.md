@@ -18,10 +18,10 @@ button, then **Install** (allow "install unknown apps" for PixelX when asked).
 
 ## The app
 * **Projects**: create and delete. Each lives in `files/projects/<name>/`.
-* **Files**: project tree; new, rename and delete files and folders.
-* **Editor**: `pro.pixelx.editor` (syntax colours, completion including classes and members from `android.jar`, tabs, undo) with the Java/Kotlin/XML
+* **Files**: a two-sided file manager; new, rename, delete, copy and move between sides.
+* **Editor**: `pro.pixelx.editor` (syntax colours, completion including classes and members from `android.jar`, recent files as tabs, undo and redo) with the Java/Kotlin/XML
   formatter from `codeformatter`. Its self-test is in `tools/test/codeformatter/`.
-* **Build**: log, cancel, install, AndroidX switch.
+* **Build**: a dialog that starts building, with the log, cancel and install.
 
 The UI is plain Android views with no UI library: layouts, drawables and animations are XML in `res/`, wired up by `pro.pixelx.ui`.
 

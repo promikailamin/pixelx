@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The app is always dark. -->
 <resources>
-    <color name="background">#FFF5F5F7</color>
-    <color name="surface">#FFFFFFFF</color>
-    <color name="field">#FFEDEDF0</color>
-    <color name="text">#FF111111</color>
-    <color name="subtle">#FF77777F</color>
-    <color name="accent">#FF3482FF</color>
-    <color name="danger">#FFE5484D</color>
-    <color name="ripple">#22000000</color>
-    <color name="scrim">#80000000</color>
-    <color name="switch_off">#FFE2E2E7</color>
+    <color name="bar">#FF161616</color>
+    <color name="background">#FF303030</color>
+    <color name="pane_active">#FF343434</color>
+    <color name="tile">#FF1A1A1A</color>
+    <color name="surface">#FF262626</color>
+    <color name="field">#FF363636</color>
+    <color name="text">#FFD6D6D6</color>
+    <color name="subtle">#FF8C8C8C</color>
+    <color name="accent">#FF4C8DFF</color>
+    <color name="danger">#FFFF6B6B</color>
+    <color name="ripple">#33FFFFFF</color>
+    <color name="scrim">#99000000</color>
+    <color name="switch_off">#FF505055</color>
     <color name="white">#FFFFFFFF</color>
 </resources>
