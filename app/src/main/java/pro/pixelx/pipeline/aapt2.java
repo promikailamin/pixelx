@@ -31,7 +31,8 @@ final class Aapt2 {
     }
 
     static void link(File aapt2, File android_jar, File manifest, List<File> compiled_res_zips,
-                     List<String> extra_packages, File gen_dir, File out_res_apk, int min_sdk, int target_sdk, Logger log, CancelToken cancel) throws BuildException {
+                     List<String> extra_packages, File gen_dir, File out_res_apk, int min_sdk, int target_sdk,
+                     List<String> extra_args, Logger log, CancelToken cancel) throws BuildException {
         List<String> cmd = new ArrayList<>();
         cmd.add(aapt2.getAbsolutePath());
         cmd.add("link");
@@ -46,6 +47,7 @@ final class Aapt2 {
         cmd.add("--target-sdk-version");
         cmd.add(String.valueOf(target_sdk));
         cmd.add("--auto-add-overlay");
+        cmd.addAll(extra_args);
         cmd.add("-o");
         cmd.add(out_res_apk.getAbsolutePath());
         for (String pkg : extra_packages) {

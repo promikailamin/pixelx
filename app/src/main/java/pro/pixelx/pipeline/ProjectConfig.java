@@ -5,65 +5,133 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A project's {@code config.json} (also {@code build.json} / {@code pixelx.json}) holds the
- * values that end up in the APK but are kept out of AndroidManifest.xml:
- * <pre>{@code
- * {
- *   "package": "com.example.myapp",
- *   "versionCode": 3,
- *   "versionName": "1.2.0"
- * }
- * }</pre>
- * <p>
- * The builder applies {@code package}, {@code versionCode} and {@code versionName} from the
- * JSON file onto a copy of AndroidManifest.xml before aapt2 links it, so the produced APK
- * uses those values. Every field is optional; missing ones leave the manifest untouched.
+ * A project's {@code config.json} (also {@code build.json} / {@code pixelx.json}): what
+ * build.gradle would hold. Every key is optional; README lists them all.
  * <p>
  * Dependency-free: runs on the desktop JVM too.
  */
 public final class ProjectConfig {
-    public final File config_file;
+    private static final Set<String> KEYS = new HashSet<>(Arrays.asList(
+            "package", "applicationId", "versionCode", "versionName", "minSdk", "targetSdk", "maxSdk",
+            "debuggable", "androidx", "isUsingAndroidX", "ndk", "isUsingNdk", "javaVersion",
+            "sourceDirs", "resDirs", "assetsDirs", "jniLibsDirs", "libDirs", "jniDir", "androidJar",
+            "abiFilters", "libraryName", "cFlags", "cppFlags", "ldFlags", "cStandard", "cppStandard",
+            "cmakeArgs", "aapt2Args", "ecjArgs", "manifestPlaceholders", "buildConfig",
+            "buildConfigFields", "dependencies"));
+
+    private final Map<String, Object> values;
+
     public final String package_name;
+    /** The installed package, when it differs from the package of the code. */
+    public final String application_id;
     public final Integer version_code;
     public final String version_name;
+    public final Integer min_sdk, target_sdk, max_sdk;
+    public final Boolean debuggable;
+    /** null means: build C/C++ when there is some. */
+    public final Boolean ndk;
 
-    private ProjectConfig(File config_file, String package_name, Integer version_code, String version_name) {
-        this.config_file = config_file;
-        this.package_name = package_name;
-        this.version_code = version_code;
-        this.version_name = version_name;
+    private ProjectConfig(Map<String, Object> values) throws IOException {
+        this.values = values;
+        package_name = string("package", null);
+        application_id = string("applicationId", null);
+        version_code = number("versionCode");
+        version_name = string("versionName", null);
+        min_sdk = number("minSdk");
+        target_sdk = number("targetSdk");
+        max_sdk = number("maxSdk");
+        debuggable = flag("debuggable");
+        ndk = flag(values.containsKey("ndk") ? "ndk" : "isUsingNdk");
     }
 
-    /** True when the config file exists but sets none of package / versionCode / versionName. */
-    public boolean is_empty() {
-        return package_name == null && version_code == null && version_name == null;
-    }
-
-    /**
-     * Load the first existing config file in the project dir, or null when there is none.
-     * @throws IOException if the config file cannot be read or parsed.
-     */
+    /** The first config file in the project dir; an empty config when there is none. */
     public static ProjectConfig load(File project_dir) throws IOException {
-        File[] candidates = {
-                new File(project_dir, "config.json"),
-                new File(project_dir, "build.json"),
-                new File(project_dir, "pixelx.json"),
-        };
-        File config = null;
-        for (File c : candidates) if (c.isFile()) { config = c; break; }
-        if (config == null) return null;
-        String text = new String(Files2.read_all(new FileInputStream(config)), StandardCharsets.UTF_8);
-        Map<String, Object> o = Json.parse_object(text);
-        String pkg = as_string(o.get("package"));
-        Integer vc = as_int(o.get("versionCode"));
-        String vn = as_string(o.get("versionName"));
-        return new ProjectConfig(config, pkg, vc, vn);
+        for (String name : new String[]{"config.json", "build.json", "pixelx.json"}) {
+            File file = new File(project_dir, name);
+            if (!file.isFile()) continue;
+            String text = new String(Files2.read_all(new FileInputStream(file)), StandardCharsets.UTF_8);
+            try {
+                return new ProjectConfig(Json.parse_object(text));
+            } catch (RuntimeException e) {
+                throw new IOException(name + " is not valid JSON: " + e.getMessage(), e);
+            }
+        }
+        return new ProjectConfig(new LinkedHashMap<>());
+    }
+
+    /** Keys PixelX does not know, most likely typing mistakes. */
+    public List<String> unknown_keys() {
+        List<String> out = new ArrayList<>(values.keySet());
+        out.removeAll(KEYS);
+        return out;
+    }
+
+    public String string(String key, String fallback) {
+        Object v = values.get(key);
+        return v == null ? fallback : String.valueOf(v);
+    }
+
+    /** An array of strings; a single string is taken as a list of one. */
+    public List<String> list(String key, String... fallback) {
+        Object v = values.get(key);
+        if (v == null) return new ArrayList<>(Arrays.asList(fallback));
+        List<String> out = new ArrayList<>();
+        if (v instanceof List) {
+            for (Object item : (List<?>) v) out.add(String.valueOf(item));
+        } else {
+            out.add(String.valueOf(v));
+        }
+        return out;
+    }
+
+    /** The paths of an array, taken from the project folder unless they are absolute. */
+    public List<File> files(File project_dir, String key, String... fallback) {
+        List<File> out = new ArrayList<>();
+        for (String path : list(key, fallback)) out.add(resolve(project_dir, path));
+        return out;
+    }
+
+    public static File resolve(File project_dir, String path) {
+        File file = new File(path);
+        return file.isAbsolute() ? file : new File(project_dir, path);
+    }
+
+    /** An object such as "manifestPlaceholders"; empty when the key is missing. */
+    public Map<String, Object> object(String key) throws IOException {
+        Object v = values.get(key);
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (v == null) return out;
+        if (!(v instanceof Map)) throw new IOException("config.json: \"" + key + "\" must be an object");
+        for (Map.Entry<?, ?> e : ((Map<?, ?>) v).entrySet()) out.put(String.valueOf(e.getKey()), e.getValue());
+        return out;
+    }
+
+    public Boolean flag(String key) throws IOException {
+        Object v = values.get(key);
+        if (v == null) return null;
+        if (v instanceof Boolean) return (Boolean) v;
+        throw new IOException("config.json: \"" + key + "\" must be true or false");
+    }
+
+    private Integer number(String key) throws IOException {
+        Object v = values.get(key);
+        if (v == null) return null;
+        try {
+            return Integer.parseInt(String.valueOf(v).trim());
+        } catch (NumberFormatException e) {
+            throw new IOException("config.json: \"" + key + "\" must be a whole number");
+        }
     }
 
     /** The "dependencies" array of config.json. */
@@ -107,37 +175,66 @@ public final class ProjectConfig {
         }
     }
 
-    /** Copy {@code manifest} to {@code out}, overriding package / versionCode / versionName from this config. */
+    /**
+     * Copy {@code manifest} to {@code out} with this config applied: ${placeholders}, package,
+     * version, SDK levels and debuggable.
+     */
     public File patch_manifest(File manifest, File out) throws IOException {
         String xml = new String(Files2.read_all(new FileInputStream(manifest)), StandardCharsets.UTF_8);
-        String patched = apply_overrides(xml);
+        Map<String, Object> placeholders = object("manifestPlaceholders");
+        String id = application_id != null ? application_id
+                : package_name != null ? package_name : attribute(xml, "manifest", "package");
+        if (id != null && !placeholders.containsKey("applicationId")) placeholders.put("applicationId", id);
+        for (Map.Entry<String, Object> e : placeholders.entrySet()) {
+            xml = xml.replace("${" + e.getKey() + "}", xml_escape(String.valueOf(e.getValue())));
+        }
+
+        xml = set_attr(xml, "manifest", "package", package_name);
+        xml = set_attr(xml, "manifest", "android:versionCode", version_code);
+        xml = set_attr(xml, "manifest", "android:versionName", version_name);
+        if ((min_sdk != null || target_sdk != null || max_sdk != null) && tag_start(xml, "uses-sdk") < 0) {
+            int end = close_of_tag(xml, tag_start(xml, "manifest"));
+            if (end > 0) xml = xml.substring(0, end + 1) + "\n    <uses-sdk />" + xml.substring(end + 1);
+        }
+        xml = set_attr(xml, "uses-sdk", "android:minSdkVersion", min_sdk);
+        xml = set_attr(xml, "uses-sdk", "android:targetSdkVersion", target_sdk);
+        xml = set_attr(xml, "uses-sdk", "android:maxSdkVersion", max_sdk);
+        xml = set_attr(xml, "application", "android:debuggable", debuggable);
+
         Files2.mkdirs(out.getParentFile());
         try (OutputStream os = new java.io.FileOutputStream(out)) {
-            os.write(patched.getBytes(StandardCharsets.UTF_8));
+            os.write(xml.getBytes(StandardCharsets.UTF_8));
         }
         return out;
     }
 
-    private String apply_overrides(String xml) {
-        int start = xml.indexOf("<manifest");
-        if (start < 0) return xml;
-        int gt = close_of_tag(xml, start);
-        if (gt < 0) return xml;
-        String head = xml.substring(0, start);
-        String inner = xml.substring(start, gt);   // <manifest ...   (no trailing '>')
-        String tail = xml.substring(gt);             // >...
-        if (package_name != null) inner = set_attr(inner, "package", package_name);
-        if (version_code != null) inner = set_attr(inner, "android:versionCode", String.valueOf(version_code));
-        if (version_name != null) inner = set_attr(inner, "android:versionName", version_name);
-        return head + inner + tail;
+    /** An attribute of the first tag with this name, or null. */
+    static String attribute(String xml, String tag, String attr) {
+        int start = tag_start(xml, tag);
+        int end = start < 0 ? -1 : close_of_tag(xml, start);
+        if (end < 0) return null;
+        Matcher m = Pattern.compile("\\s" + Pattern.quote(attr) + "\\s*=\\s*\"([^\"]*)\"")
+                .matcher(xml.substring(start, end));
+        return m.find() ? m.group(1) : null;
     }
 
-    private static String set_attr(String tag, String attr, String value) {
-        Pattern p = Pattern.compile(Pattern.quote(attr) + "\\s*=\\s*\"[^\"]*\"");
-        Matcher m = p.matcher(tag);
-        String replacement = attr + "=\"" + xml_escape(value) + "\"";
-        if (m.find()) return m.replaceAll(Matcher.quoteReplacement(replacement));
-        return tag + " " + attr + "=\"" + xml_escape(value) + "\"";
+    private static int tag_start(String xml, String tag) {
+        Matcher m = Pattern.compile("<" + tag + "(?=[\\s/>])").matcher(xml);
+        return m.find() ? m.start() : -1;
+    }
+
+    /** Sets an attribute of the first such tag; nothing happens for a null value or a missing tag. */
+    private static String set_attr(String xml, String tag, String attr, Object value) {
+        if (value == null) return xml;
+        int start = tag_start(xml, tag);
+        int end = start < 0 ? -1 : close_of_tag(xml, start);
+        if (end < 0) return xml;
+        if (xml.charAt(end - 1) == '/') end--;
+        String inner = xml.substring(start, end);
+        String text = attr + "=\"" + xml_escape(String.valueOf(value)) + "\"";
+        Matcher m = Pattern.compile(Pattern.quote(attr) + "\\s*=\\s*\"[^\"]*\"").matcher(inner);
+        inner = m.find() ? m.replaceFirst(Matcher.quoteReplacement(text)) : inner + " " + text;
+        return xml.substring(0, start) + inner + xml.substring(end);
     }
 
     private static int close_of_tag(String xml, int start) {
@@ -155,14 +252,6 @@ public final class ProjectConfig {
 
     private static String xml_escape(String v) {
         return v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
-    }
-
-    private static String as_string(Object v) { return v == null ? null : String.valueOf(v); }
-
-    private static Integer as_int(Object v) {
-        if (v == null) return null;
-        if (v instanceof Number) return ((Number) v).intValue();
-        try { return Integer.parseInt(String.valueOf(v).trim()); } catch (NumberFormatException e) { return null; }
     }
 
     /** Tiny JSON parser: objects at the top level, enough for build config files. */
@@ -200,7 +289,7 @@ public final class ProjectConfig {
         private Object value() {
             skip_ws();
             char ch = peek_char();
-            if (ch == '{') return object();
+            if (ch == '{') { i++; return object(); }
             if (ch == '[') return array();
             if (ch == '"') return string();
             if (ch == 't') { expect_literal("true"); return Boolean.TRUE; }

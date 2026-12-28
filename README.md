@@ -87,24 +87,44 @@ The release build is shrunk (`app/proguard-rules.pro`) and arm64 only. `assets/a
 when replacing it.
 
 ## Project config (`config.json`)
-The APK's `package`, `versionCode` and `versionName` are read from a JSON file in the
-project folder, not from `AndroidManifest.xml`. Put one of these in the project dir:
-
-    config.json        (preferred)
-    build.json
-    pixelx.json
-
-Example `config.json`:
+The project's replacement for `build.gradle` (also read as `build.json` or `pixelx.json`). Every key
+is optional, and it wins over `AndroidManifest.xml`, which is never changed on disk. Paths start at
+the project folder.
 
     {
       "package": "com.example.myapp",
-      "versionCode": 42,
-      "versionName": "2.1.0-beta"
+      "versionCode": 1,
+      "versionName": "1.0",
+      "minSdk": 23,
+      "targetSdk": 34,
+      "androidx": true,
+      "buildConfigFields": { "API_URL": "https://example.com" }
     }
 
-Every field is optional. PixelX applies them onto a copy of `AndroidManifest.xml`
-before aapt2 links it, so the produced APK uses those values. Projects without a config
-file build exactly as before (the manifest's own values are used).
+| Key | Meaning (default) |
+|---|---|
+| `package` | package of the code and `R` |
+| `applicationId` | installed package name, if different |
+| `versionCode`, `versionName` | app version |
+| `minSdk`, `targetSdk`, `maxSdk` | SDK levels (manifest, else 21 or 23, and 34) |
+| `debuggable` | `android:debuggable` |
+| `androidx` / `isUsingAndroidX` | bundled AndroidX libraries |
+| `ndk` / `isUsingNdk` | `false` skips C/C++; `true` requires it (build it if present) |
+| `javaVersion` | Java level (`14`) |
+| `sourceDirs`, `resDirs`, `assetsDirs`, `jniLibsDirs` | folders (`java`, `res`, `assets`, `jniLibs`) |
+| `libDirs` | local `.jar` / `.aar` (`libs`) |
+| `dependencies` | Maven `group:name:version` |
+| `androidJar` | your own `android.jar` for the build (completion keeps the bundled one) |
+| `abiFilters` | ABIs to package, e.g. `["arm64-v8a"]` |
+| `jniDir`, `libraryName` | native sources (`jni`); library name without CMake (`app`) |
+| `cFlags`, `cppFlags`, `ldFlags`, `cStandard`, `cppStandard` | compiler settings (`c17`, `c++17`) |
+| `cmakeArgs` | extra CMake arguments, e.g. `["-DUSE_X=ON"]` |
+| `aapt2Args`, `ecjArgs` | extra tool arguments |
+| `manifestPlaceholders` | fills `${name}` in the manifest (`applicationId` is built in) |
+| `buildConfig`, `buildConfigFields` | generate `BuildConfig.java` |
+
+Not supported: `compileSdk` (use `androidJar`), R8 shrinking, build types and flavors, your own
+signing key, Kotlin.
 
 ## Caches
 Each project gets its own build+cache folder under `files/work/<project>/` (the

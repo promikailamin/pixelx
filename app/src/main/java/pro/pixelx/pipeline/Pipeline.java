@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -80,74 +81,100 @@ public final class Pipeline {
 
         File manifest = new File(c.project_dir, "AndroidManifest.xml");
         if (!manifest.isFile()) throw new BuildException("Missing " + manifest);
-        File res_dir = new File(c.project_dir, "res");
-        File java_dir = new File(c.project_dir, "java");
-
-        // The APK's package / versionCode / versionName live in the project's config json
-        // (config.json / build.json / pixelx.json), not in AndroidManifest.xml. Apply them
-        // onto a patched copy of the manifest so aapt2 links the values the project asks for.
-        File manifest_to_link;
         ProjectConfig config = ProjectConfig.load(c.project_dir);
-        if (config != null && !config.is_empty()) {
-            manifest_to_link = config.patch_manifest(manifest,
-                    new File(new File(c.work_dir, "manifest"), "AndroidManifest.xml"));
-        } else {
-            manifest_to_link = manifest;
-        }
+        for (String key : config.unknown_keys()) log.log("warning: config.json: unknown key \"" + key + "\"");
 
+        // config.json wins over the manifest; it is applied to a copy, never to the project's file.
+        File manifest_to_link = config.patch_manifest(manifest,
+                new File(new File(c.work_dir, "manifest"), "AndroidManifest.xml"));
+        String manifest_text = new String(Files.readAllBytes(manifest_to_link.toPath()), StandardCharsets.UTF_8);
+        int min_sdk = sdk(config.min_sdk, manifest_text, "android:minSdkVersion", c.min_sdk);
+        int target_sdk = sdk(config.target_sdk, manifest_text, "android:targetSdkVersion", c.target_sdk);
+        File jni = ProjectConfig.resolve(c.project_dir, config.string("jniDir", "jni"));
+        boolean native_code = !Boolean.FALSE.equals(config.ndk) && NativeBuild.present(jni);
+        if (Boolean.TRUE.equals(config.ndk) && !native_code) {
+            throw new BuildException("config.json asks for the NDK, but " + jni.getName() + "/ has no C/C++");
+        }
+        if (native_code && min_sdk < NativeBuild.MIN_SDK) {
+            log.log("minSdk raised from " + min_sdk + " to " + NativeBuild.MIN_SDK + " for the native code");
+            min_sdk = NativeBuild.MIN_SDK;
+        }
+        String own_jar = config.string("androidJar", null);
+        File android_jar = own_jar == null ? c.android_jar : ProjectConfig.resolve(c.project_dir, own_jar);
+        if (!android_jar.isFile()) throw new BuildException("Missing androidJar " + android_jar);
+        log.log("minSdk " + min_sdk + ", targetSdk " + target_sdk);
+
+        for (File dir : config.files(c.project_dir, "libDirs", "libs")) {
+            for (File f : Files2.list_recursively(dir, "")) {
+                String name = f.getName();
+                if (name.endsWith(".jar") || name.endsWith(".aar")) c.libraries.add(f);
+            }
+        }
         prepare_libs();
 
         // 1. resources
         step("1/5  AAPT2: compile + link resources");
         List<File> res_dirs = new ArrayList<>(lib_res);
-        if (res_dir.isDirectory()) res_dirs.add(res_dir);     // last, so the project wins
+        for (File dir : config.files(c.project_dir, "resDirs", "res")) {
+            if (dir.isDirectory()) res_dirs.add(dir);       // after the libraries, so the project wins
+        }
         List<File> compiled = new ArrayList<>();
         for (File dir : res_dirs) {
             File result = cache.get("res", BuildCache.key(c.aapt2.length(), dir), 80,
                     tmp -> Aapt2.compile(c.aapt2, dir, new File(tmp, "res.zip"), log, c.cancel));
             compiled.add(new File(result, "res.zip"));
         }
-        String link_key = BuildCache.key(c.aapt2.length(), c.android_jar.length(), c.min_sdk,
-                c.target_sdk, lib_packages, manifest_to_link, compiled);
-        File linked = cache.get("link", link_key, 4, tmp -> Aapt2.link(c.aapt2, c.android_jar, manifest_to_link,
+        List<String> aapt2_args = config.list("aapt2Args");
+        if (config.application_id != null) {
+            aapt2_args.add("--rename-manifest-package");
+            aapt2_args.add(config.application_id);
+        }
+        final int min = min_sdk, target = target_sdk;
+        String link_key = BuildCache.key(c.aapt2.length(), android_jar.length(), min, target,
+                lib_packages, aapt2_args, manifest_to_link, compiled);
+        File linked = cache.get("link", link_key, 4, tmp -> Aapt2.link(c.aapt2, android_jar, manifest_to_link,
                 compiled, lib_packages, new File(tmp, "gen"), new File(tmp, "res.apk"),
-                c.min_sdk, c.target_sdk, log, c.cancel));
+                min, target, aapt2_args, log, c.cancel));
         File gen = new File(linked, "gen");
 
         // 2 + 3. the project's own code: skipped when neither sources, R.java nor libraries changed
-        String libs_key = BuildCache.key(c.android_jar.length(), c.min_sdk, lib_jars);
-        String code_key = BuildCache.key(c.java_version, libs_key, c.extra_libs, java_dir, gen);
+        List<File> sources = new ArrayList<>();
+        for (File dir : config.files(c.project_dir, "sourceDirs", "java")) if (dir.isDirectory()) sources.add(dir);
+        sources.add(gen);
+        File build_config = BuildConfigWriter.write(config, manifest_text, new File(c.work_dir, "buildconfig"));
+        if (build_config != null) sources.add(build_config);
+        String java_version = config.string("javaVersion", c.java_version);
+        List<String> ecj_args = config.list("ecjArgs");
+        String libs_key = BuildCache.key(android_jar.length(), min, lib_jars);
+        String code_key = BuildCache.key(java_version, ecj_args, libs_key, c.extra_libs, sources);
         File code = cache.get("project_dex", code_key, 4, tmp -> {
             step("2/5  ECJ: compile Java");
             File classes = new File(tmp, "classes");
             Files2.mkdirs(classes);
-            List<File> sources = new ArrayList<>();
-            sources.add(java_dir);
-            sources.add(gen);
-            JavaCompiler.compile(sources, classpath(), classes, c.java_version, log);
+            JavaCompiler.compile(sources, classpath(android_jar), classes, java_version, ecj_args, log);
 
             step("3/5  D8: dex the project");
             List<File> class_files = Files2.list_recursively(classes, ".class");
             if (class_files.isEmpty()) throw new BuildException("No .class files were produced");
             File dex = new File(tmp, "dex");
             Files2.mkdirs(dex);
-            Dexer.run(class_files, lib_jars, c.android_jar, dex, c.min_sdk);
+            Dexer.run(class_files, lib_jars, android_jar, dex, min);
         });
         List<File> dex_files = new ArrayList<>(Dexer.dex_files(new File(code, "dex")));
 
         if (!lib_jars.isEmpty()) {
             step("D8: libraries");
             File libs = cache.get("lib_dex", libs_key, 3, tmp ->
-                    Dexer.run(lib_jars, new ArrayList<>(), c.android_jar, tmp, c.min_sdk));
+                    Dexer.run(lib_jars, new ArrayList<>(), android_jar, tmp, min));
             dex_files.addAll(Dexer.dex_files(libs));
         }
 
         File native_libs = new File(out, "native");
-        File jni = new File(c.project_dir, "jni");
-        if (NativeBuild.present(jni)) {
+        if (native_code) {
             step("NDK: build C/C++");
-            if (c.ndk == null) throw new BuildException("This project has C/C++ in jni/: PixelX NDK is needed.");
-            NativeBuild.build(c.ndk, jni, native_libs, new File(c.work_dir, "cmake"), log, c.cancel);
+            if (c.ndk == null) throw new BuildException("This project has C/C++: PixelX NDK is needed.");
+            NativeBuild.build(c.ndk, jni, native_libs, new File(c.work_dir, "cmake"),
+                    NativeBuild.Options.of(config), log, c.cancel);
         }
 
         // 4. package + align
@@ -158,9 +185,13 @@ public final class Pipeline {
             add_files(extras, "assets/", new File(dir, "assets"));
             add_files(extras, "lib/", new File(dir, "jni"));
         }
-        add_files(extras, "assets/", new File(c.project_dir, "assets"));
-        add_files(extras, "lib/", new File(c.project_dir, "jniLibs"));
+        for (File dir : config.files(c.project_dir, "assetsDirs", "assets")) add_files(extras, "assets/", dir);
+        for (File dir : config.files(c.project_dir, "jniLibsDirs", "jniLibs")) add_files(extras, "lib/", dir);
         add_files(extras, "lib/", native_libs);
+        List<String> abis = config.list("abiFilters");
+        if (!abis.isEmpty()) {
+            extras.keySet().removeIf(name -> name.startsWith("lib/") && !abis.contains(name.split("/")[1]));
+        }
         File unsigned = new File(out, "app-unsigned.apk");
         ApkAssembler.assemble(new File(linked, "res.apk"), dex_files, extras, unsigned);
 
@@ -206,7 +237,7 @@ public final class Pipeline {
                 continue;
             }
             log.log("extracting aar: " + lib.getName());
-            File dir = new File(aar_dir, lib.getName().replace(".aar", ""));
+            File dir = new File(aar_dir, lib_dirs.size() + "-" + lib.getName().replace(".aar", ""));
             Files2.extract_zip(lib, dir);
             lib_dirs.add(dir);
 
@@ -228,10 +259,21 @@ public final class Pipeline {
         }
     }
 
+    private static int sdk(Integer configured, String manifest, String attr, int fallback) throws BuildException {
+        if (configured != null) return configured;
+        String declared = ProjectConfig.attribute(manifest, "uses-sdk", attr);
+        if (declared == null) return fallback;
+        try {
+            return Integer.parseInt(declared.trim());
+        } catch (NumberFormatException e) {
+            throw new BuildException(attr + " in AndroidManifest.xml is not a number: " + declared);
+        }
+    }
+
     /** android.jar first, then compile-only jars, then the libraries. */
-    private List<File> classpath() {
+    private List<File> classpath(File android_jar) {
         List<File> cp = new ArrayList<>();
-        cp.add(c.android_jar);
+        cp.add(android_jar);
         cp.addAll(c.extra_libs);
         cp.addAll(lib_jars);
         return cp;

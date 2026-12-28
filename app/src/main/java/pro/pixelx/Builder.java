@@ -262,13 +262,13 @@ public final class Builder {
         add_dependencies(c.libraries, resolve(context, project_dir, declared, log, cancel), log);
         c.signing_key = key;
         c.signing_cert = cert;
+        // Defaults only: config.json and the manifest's <uses-sdk> come first (see Pipeline).
         c.min_sdk = androidx || !declared.isEmpty() ? 23 : 21;   // recent libraries need 23
         c.target_sdk = 34;
         c.cancel = cancel;
-        if (NativeBuild.present(new File(project_dir, "jni"))) {
-            c.ndk = NdkPlugin.toolchain(context, log);
-            c.min_sdk = Math.max(c.min_sdk, NativeBuild.MIN_SDK);
-        }
+        ProjectConfig config = ProjectConfig.load(project_dir);
+        File jni = ProjectConfig.resolve(project_dir, config.string("jniDir", "jni"));
+        if (!Boolean.FALSE.equals(config.ndk) && NativeBuild.present(jni)) c.ndk = NdkPlugin.toolchain(context, log);
         return new Pipeline(c, log).build();
     }
 
