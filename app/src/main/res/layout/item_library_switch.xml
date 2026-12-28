@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<pro.pixelx.ui.MiSwitch xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Switch" android:textSize="14sp"
+<Switch xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Switch" android:textSize="14sp"
     android:paddingLeft="4dp" android:paddingTop="8dp" android:paddingBottom="8dp" />

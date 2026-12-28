@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.ListView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
@@ -100,8 +101,8 @@ public final class HomeScreen {
         EditText name = box.findViewById(R.id.name);
         EditText pkg = box.findViewById(R.id.package_name);
         TextView error = box.findViewById(R.id.error);
-        MiSwitch androidx = box.findViewById(R.id.androidx);
-        MiSwitch cpp = box.findViewById(R.id.cpp);
+        Switch androidx = box.findViewById(R.id.androidx);
+        Switch cpp = box.findViewById(R.id.cpp);
         pkg.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}

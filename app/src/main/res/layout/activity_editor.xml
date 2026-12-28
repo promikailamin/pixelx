@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:background="@color/background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical"
+        android:paddingLeft="6dp" android:paddingRight="6dp" android:background="@color/bar">
+        <ImageView android:id="@+id/close" style="@style/IconButton" android:src="@drawable/ic_back" android:contentDescription="@string/back" />
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+        <ImageView android:id="@+id/undo" style="@style/IconButton" android:src="@drawable/ic_undo" android:contentDescription="@string/undo" />
+        <ImageView android:id="@+id/redo" style="@style/IconButton" android:src="@drawable/ic_redo" android:contentDescription="@string/redo" />
+        <ImageView android:id="@+id/save" style="@style/IconButton" android:src="@drawable/ic_save" android:contentDescription="@string/save" />
+        <ImageView android:id="@+id/format" style="@style/IconButton" android:src="@drawable/ic_edit" android:contentDescription="@string/format" />
+        <ImageView android:id="@+id/menu" style="@style/IconButton" android:src="@drawable/ic_more" android:contentDescription="@string/menu" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="32dp" android:gravity="center_vertical"
+        android:paddingLeft="14dp" android:paddingRight="14dp" android:background="@color/bar">
+        <TextView android:id="@+id/name" style="@style/Line" android:layout_width="0dp"
+            android:layout_weight="1" android:textSize="14sp" />
+        <TextView android:id="@+id/position" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:textSize="13sp" android:textColor="@color/subtle" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginLeft="14dp" android:text="@string/utf8" android:textSize="13sp"
+            android:textColor="@color/subtle" />
+    </LinearLayout>
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:scrollbars="none" android:background="@color/bar">
+        <LinearLayout android:id="@+id/tabs" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:paddingLeft="6dp" android:paddingRight="6dp" />
+    </HorizontalScrollView>
+    <FrameLayout android:id="@+id/host" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none"
+        android:fillViewport="true">
+        <LinearLayout android:id="@+id/symbols" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </HorizontalScrollView>
+</LinearLayout>

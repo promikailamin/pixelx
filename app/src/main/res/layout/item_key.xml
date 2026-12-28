@@ -1,2 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<TextView xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Key" />
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Key" android:textColor="@color/text" android:textSize="18sp"
+    android:minHeight="48dp" android:typeface="monospace" />

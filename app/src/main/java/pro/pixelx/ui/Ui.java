@@ -54,7 +54,7 @@ final class Ui {
 
     private SheetDialog current;
 
-    /** A floating bottom sheet with a fading scrim; see res/layout/sheet.xml and res/anim. */
+    /** A Material bottom sheet with a fading scrim; see res/layout/sheet.xml and res/anim. */
     Dialog sheet(String title, View content) {
         final SheetDialog d = new SheetDialog(context);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -182,9 +182,10 @@ final class Ui {
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            int gap = context.getResources().getDimensionPixelSize(R.dimen.sheet_gap);
-            int below = context.getResources().getDimensionPixelSize(R.dimen.sheet_gap_bottom);
-            holder.setPadding(gap + left, top, gap + right, below + bottom);
+            holder.setPadding(left, top, right, 0);
+            View sheet = holder.findViewById(R.id.sheet);
+            int inner = context.getResources().getDimensionPixelSize(R.dimen.sheet_padding);
+            sheet.setPadding(inner, inner, inner, inner + bottom);
             return insets;
         });
     }
