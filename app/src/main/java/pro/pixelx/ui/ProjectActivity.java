@@ -8,6 +8,8 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -15,6 +17,7 @@ import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.LruCache;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -70,6 +73,14 @@ public final class ProjectActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     /** Copies, moves and zips run here, one at a time, so the screen never freezes. */
     private final ExecutorService files = Executors.newSingleThreadExecutor();
+    /** Image thumbnails decode off the UI thread with a small in-memory cache. */
+    private final ExecutorService thumbs = Executors.newFixedThreadPool(2);
+    private final LruCache<String, Bitmap> thumbCache = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return value.getByteCount();
+        }
+    };
     /** One watcher per folder on screen: Android mixes up two watchers of the same folder. */
     private final Map<String, FileObserver> watched = new HashMap<>();
     private final Runnable reload = this::refresh;
@@ -133,6 +144,8 @@ public final class ProjectActivity extends Activity {
     @Override
     protected void onDestroy() {
         files.shutdown();       // a running copy still finishes
+        thumbs.shutdownNow();
+        thumbCache.evictAll();
         super.onDestroy();
     }
 
@@ -221,6 +234,67 @@ public final class ProjectActivity extends Activity {
         return dot >= 0 && dot < name.length() - 1
                 ? name.substring(dot + 1).toLowerCase(Locale.ROOT)
                 : "";
+    }
+
+    private static boolean isImage(String name) {
+        switch (extension(name)) {
+            case "png":
+            case "jpg":
+            case "jpeg":
+            case "webp":
+            case "gif":
+            case "bmp":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static Bitmap decodeThumb(File file, int targetPx) {
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getPath(), opts);
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
+            int sample = 1;
+            while (opts.outWidth / (sample * 2) >= targetPx && opts.outHeight / (sample * 2) >= targetPx) {
+                sample *= 2;
+            }
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+            return BitmapFactory.decodeFile(file.getPath(), opts);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void loadThumb(ImageView icon, File file) {
+        String key = file.getPath() + ":" + file.lastModified() + ":" + file.length();
+        icon.setTag(key);
+        Bitmap cached = thumbCache.get(key);
+        if (cached != null && !cached.isRecycled()) {
+            icon.setImageTintList(null);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setImageBitmap(cached);
+            return;
+        }
+        // Fallback custom icon while loading or if decoding fails.
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setImageResource(R.drawable.ic_file_image);
+        icon.setImageTintList(ColorStateList.valueOf(0xFF6A8759));
+        if (thumbs.isShutdown()) return;
+        int targetPx = Math.max(1, ui.dp(24));
+        thumbs.execute(() -> {
+            Bitmap bmp = decodeThumb(file, targetPx);
+            if (bmp == null) return;
+            thumbCache.put(key, bmp);
+            main.post(() -> {
+                if (isDestroyed() || !key.equals(icon.getTag())) return;
+                icon.setImageTintList(null);
+                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                icon.setImageBitmap(bmp);
+            });
+        });
     }
 
     private static int fileIcon(String name) {
@@ -466,8 +540,14 @@ public final class ProjectActivity extends Activity {
             File file = entries.get(position);
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
-            icon.setImageResource(folder ? R.drawable.ic_folder : fileIcon(file.getName()));
-            icon.setImageTintList(ColorStateList.valueOf(folder ? ui.color(R.color.text) : fileTint(file.getName())));
+            if (!folder && isImage(file.getName())) {
+                loadThumb(icon, file);
+            } else {
+                icon.setTag(null);
+                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                icon.setImageResource(folder ? R.drawable.ic_folder : fileIcon(file.getName()));
+                icon.setImageTintList(ColorStateList.valueOf(folder ? ui.color(R.color.text) : fileTint(file.getName())));
+            }
             ((TextView) row.findViewById(R.id.name)).setText(file == null ? ".." : file.getName());
             TextView when = row.findViewById(R.id.date);
             when.setVisibility(file == null ? View.GONE : View.VISIBLE);
