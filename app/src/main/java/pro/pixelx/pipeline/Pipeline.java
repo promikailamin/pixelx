@@ -151,6 +151,15 @@ public final class Pipeline {
         sources.add(gen);
         File build_config = BuildConfigWriter.write(config, manifest_text, new File(c.work_dir, "buildconfig"));
         if (build_config != null) sources.add(build_config);
+        List<File> aidl_dirs = config.files(c.project_dir, "aidlDirs", "aidl", "java");
+        File aidl = AidlCompiler.compile(aidl_dirs, new File(c.work_dir, "aidl"));
+        if (aidl != null) sources.add(aidl);
+        if (Boolean.TRUE.equals(config.flag("viewBinding"))) {
+            String r_package = ProjectConfig.attribute(manifest_text, "manifest", "package");
+            if (r_package == null) throw new BuildException("viewBinding needs a package name");
+            sources.add(ViewBindingWriter.write(config.files(c.project_dir, "resDirs", "res"), r_package,
+                    !has_class("androidx/viewbinding/ViewBinding.class"), new File(c.work_dir, "binding")));
+        }
         String java_version = config.string("javaVersion", c.java_version);
         List<String> ecj_args = config.list("ecjArgs");
         String libs_key = BuildCache.key(android_jar.length(), min, lib_jars);
@@ -313,6 +322,15 @@ public final class Pipeline {
         ManifestMerger.merge(app, libraries, placeholders, merged);
         log.log("merged " + libraries.size() + " library manifest(s)");
         return merged;
+    }
+
+    private boolean has_class(String entry) throws java.io.IOException {
+        for (File jar : lib_jars) {
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar)) {
+                if (zip.getEntry(entry) != null) return true;
+            }
+        }
+        return false;
     }
 
     private static int sdk(Integer configured, String manifest, String attr, int fallback) throws BuildException {

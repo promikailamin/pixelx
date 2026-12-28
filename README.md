@@ -113,6 +113,8 @@ the project folder.
 | `sourceDirs`, `resDirs`, `assetsDirs`, `jniLibsDirs` | folders (`java`, `res`, `assets`, `jniLibs`) |
 | `libDirs` | local `.jar` / `.aar` (`libs`) |
 | `dependencies` | Maven `group:name:version` |
+| `viewBinding` | `true` generates `XxxBinding` classes from the layouts |
+| `aidlDirs` | where `.aidl` files are (`aidl`, `java`) |
 | `minify` | `true` shrinks and renames with R8; `mapping.txt` lands next to the APK |
 | `proguardFiles` | R8 rule files (`proguard-rules.pro` if it exists) |
 | `signing` | your own key, see below (else the public testkey) |
