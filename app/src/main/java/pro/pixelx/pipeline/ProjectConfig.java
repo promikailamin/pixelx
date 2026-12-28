@@ -28,7 +28,8 @@ public final class ProjectConfig {
             "sourceDirs", "resDirs", "assetsDirs", "jniLibsDirs", "libDirs", "jniDir", "androidJar",
             "abiFilters", "libraryName", "cFlags", "cppFlags", "ldFlags", "cStandard", "cppStandard",
             "cmakeArgs", "aapt2Args", "ecjArgs", "manifestPlaceholders", "buildConfig",
-            "buildConfigFields", "excludeResources", "viewBinding", "aidlDirs", "minify", "proguardFiles", "signing", "dependencies"));
+            "buildConfigFields", "excludeResources", "viewBinding", "aidlDirs",
+            "annotationProcessors", "processorClasses", "annotationProcessorOptions", "minify", "proguardFiles", "signing", "dependencies"));
 
     private final Map<String, Object> values;
 

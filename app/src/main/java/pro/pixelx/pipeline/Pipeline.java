@@ -45,6 +45,8 @@ public final class Pipeline {
          * java.lang.invoke.LambdaMetafactory, which ECJ requires to compile any lambda.
          */
         public List<File> extra_libs = new ArrayList<>();
+        /** Downloaded annotation processor jars. */
+        public List<File> processors = new ArrayList<>();
         /** PKCS#8 (DER) private key and X.509 (PEM) certificate used for signing. */
         public File signing_key;
         public File signing_cert;
@@ -163,12 +165,33 @@ public final class Pipeline {
         String java_version = config.string("javaVersion", c.java_version);
         List<String> ecj_args = config.list("ecjArgs");
         String libs_key = BuildCache.key(android_jar.length(), min, lib_jars);
-        String code_key = BuildCache.key(java_version, ecj_args, libs_key, c.extra_libs, sources);
+        List<File> processor_jars = new ArrayList<>(c.processors);      // the downloaded ones
+        for (String entry : config.list("annotationProcessors")) {
+            if (!entry.endsWith(".jar")) continue;
+            File jar = ProjectConfig.resolve(c.project_dir, entry);
+            if (!jar.isFile()) throw new BuildException("Missing annotation processor " + jar);
+            processor_jars.add(jar);
+        }
+        List<String> processor_names = config.list("processorClasses");
+        List<String> processor_args = new ArrayList<>();
+        Map<?, ?> options = config.object("annotationProcessorOptions");
+        if (options != null) {
+            for (Map.Entry<?, ?> e : options.entrySet()) {
+                processor_args.add("-A" + e.getKey() + "=" + String.valueOf(e.getValue())
+                        .replace("${projectDir}", c.project_dir.getAbsolutePath()));
+            }
+        }
+        String code_key = BuildCache.key(java_version, ecj_args, libs_key, c.extra_libs, sources,
+                processor_jars, processor_names, processor_args);
         File code = cache.get("project_dex", BuildCache.key(code_key, minify), 4, tmp -> {
             step("2/5  ECJ: compile Java");
             File classes = new File(tmp, "classes");
             Files2.mkdirs(classes);
-            JavaCompiler.compile(sources, classpath(android_jar), classes, java_version, ecj_args, log);
+            AnnotationProcessing processing = processor_jars.isEmpty() ? null
+                    : processing(cache, processor_jars, processor_names, processor_args,
+                            android_jar, new File(tmp, "generated"));
+            JavaCompiler.compile(sources, classpath(android_jar), classes, java_version, ecj_args,
+                    processing, log);
             if (Files2.list_recursively(classes, ".class").isEmpty()) {
                 throw new BuildException("No .class files were produced");
             }
@@ -230,6 +253,13 @@ public final class Pipeline {
         for (File dir : config.files(c.project_dir, "assetsDirs", "assets")) add_files(extras, "assets/", dir);
         for (File dir : config.files(c.project_dir, "jniLibsDirs", "jniLibs")) add_files(extras, "lib/", dir);
         add_files(extras, "lib/", native_libs);
+        if (!processor_jars.isEmpty()) {            // files a processor wrote next to the classes
+            File classes = new File(code, "classes");
+            for (File f : Files2.list_recursively(classes, "")) {
+                if (!f.isFile() || f.getName().endsWith(".class")) continue;
+                extras.put(classes.toURI().relativize(f.toURI()).getPath(), f);
+            }
+        }
         List<String> abis = config.list("abiFilters");
         if (!abis.isEmpty()) {
             extras.keySet().removeIf(name -> name.startsWith("lib/") && !abis.contains(name.split("/")[1]));
@@ -261,6 +291,27 @@ public final class Pipeline {
     }
 
     /** Unpack each .aar and remember its jars, resources and R package. */
+    private AnnotationProcessing processing(BuildCache cache, List<File> jars, List<String> names,
+                                            List<String> options, File android_jar, File generated)
+            throws Exception {
+        Files2.mkdirs(generated);
+        List<String> args = new ArrayList<>(options);
+        args.add("-s");
+        args.add(generated.getAbsolutePath());
+        if (!AnnotationProcessing.on_android()) {
+            return new AnnotationProcessing(AnnotationProcessing.desktop_loader(jars), names, args);
+        }
+        int api = android.os.Build.VERSION.SDK_INT;
+        File dexed = cache.get("processors", BuildCache.key(api, jars), 2, tmp -> {
+            log.log("D8: annotation processors (first time only)");
+            AnnotationProcessing.dex_jar(jars, android_jar, api, tmp, new File(tmp, "processors.jar"));
+        });
+        File code_cache = new File(c.work_dir, "processor-cache");
+        Files2.mkdirs(code_cache);
+        return new AnnotationProcessing(AnnotationProcessing.android_loader(
+                new File(dexed, "processors.jar"), code_cache), names, args);
+    }
+
     private void prepare_libs() throws Exception {
         lib_jars.clear();
         lib_dirs.clear();

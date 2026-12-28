@@ -115,6 +115,9 @@ the project folder.
 | `dependencies` | Maven `group:name:version` |
 | `viewBinding` | `true` generates `XxxBinding` classes from the layouts |
 | `aidlDirs` | where `.aidl` files are (`aidl`, `java`) |
+| `annotationProcessors` | Java annotation processors: coordinates or `.jar` paths |
+| `processorClasses` | processor class names, when not all of a jar's should run |
+| `annotationProcessorOptions` | `{"name": "value"}` passed as `-Aname=value`; `${projectDir}` works |
 | `minify` | `true` shrinks and renames with R8; `mapping.txt` lands next to the APK |
 | `proguardFiles` | R8 rule files (`proguard-rules.pro` if it exists) |
 | `signing` | your own key, see below (else the public testkey) |

@@ -21,13 +21,15 @@ final class JavaCompiler {
     }
 
     static void compile(List<File> source_dirs, List<File> classpath, File classes_out,
-                        String java_version, List<String> extra_args, Logger log) throws BuildException {
+                        String java_version, List<String> extra_args,
+                        AnnotationProcessing processing, Logger log) throws BuildException {
         List<String> args = new ArrayList<>();
         args.add("-" + java_version);       // e.g. -1.8 (lambdas are desugared later by D8)
         args.add("-nowarn");
         args.add("-encoding");
         args.add("UTF-8");
-        args.add("-proc:none");            // no annotation processing
+        if (processing == null) args.add("-proc:none");
+        else args.addAll(processing.args);
         args.addAll(extra_args);
         args.add("-d");
         args.add(classes_out.getAbsolutePath());
@@ -48,8 +50,15 @@ final class JavaCompiler {
         PrintWriter out = new PrintWriter(out_sw);
         PrintWriter err = new PrintWriter(err_sw);
 
-        Main main = new Main(out, err, /* systemExitWhenFinished */ false, null, null);
-        boolean ok = main.compile(args.toArray(new String[0]));
+        Main main = processing != null ? processing.compiler(out, err)
+                : new Main(out, err, /* systemExitWhenFinished */ false, null, null);
+        boolean ok;
+        try {
+            ok = main.compile(args.toArray(new String[0]));
+        } catch (Throwable e) {
+            if (processing == null) throw e;
+            throw new BuildException("Annotation processing failed: " + e);
+        }
         out.flush();
         err.flush();
 

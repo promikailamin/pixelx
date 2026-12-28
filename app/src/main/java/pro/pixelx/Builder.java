@@ -260,6 +260,17 @@ public final class Builder {
         }
         List<String> declared = ProjectConfig.dependencies(project_dir);
         add_dependencies(c.libraries, resolve(context, project_dir, declared, log, cancel), log);
+        List<String> processors = new ArrayList<>();
+        for (String entry : ProjectConfig.load(project_dir).list("annotationProcessors")) {
+            if (!entry.endsWith(".jar")) processors.add(entry);
+        }
+        if (!processors.isEmpty()) {
+            File lock = new File(lock_file(context, project_dir).getParentFile(), "processors.lock");
+            for (Dependencies.Artifact a : new Dependencies(new File(context.getFilesDir(), "maven"), log, cancel)
+                    .resolve(processors, lock)) {
+                if (a.file.getName().endsWith(".jar")) c.processors.add(a.file);
+            }
+        }
         c.signing_key = key;
         c.signing_cert = cert;
         // Defaults only: config.json and the manifest's <uses-sdk> come first (see Pipeline).
