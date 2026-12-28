@@ -456,7 +456,9 @@ public final class ProjectActivity extends Activity {
                     .putExtra(EditorActivity.EXTRA_FILE, file.getPath()));
         }
 
-        @Override public int getCount() { return entries.size(); }\n        @Override public File getItem(int i) { return entries.get(i); }\n        @Override public long getItemId(int i) { return i; }
+        @Override public int getCount() { return entries.size(); }
+        @Override public File getItem(int i) { return entries.get(i); }
+        @Override public long getItemId(int i) { return i; }
 
         @Override
         public View getView(int position, View reuse, ViewGroup parent) {
