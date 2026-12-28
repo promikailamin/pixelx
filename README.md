@@ -115,6 +115,7 @@ the project folder.
 | `dependencies` | Maven `group:name:version` |
 | `viewBinding` | `true` generates `XxxBinding` classes from the layouts |
 | `aidlDirs` | where `.aidl` files are (`aidl`, `java`) |
+| `kotlincArgs` | extra Kotlin compiler arguments (Kotlin needs the PixelX Kotlin app) |
 | `annotationProcessors` | Java annotation processors: coordinates or `.jar` paths |
 | `processorClasses` | processor class names, when not all of a jar's should run |
 | `annotationProcessorOptions` | `{"name": "value"}` passed as `-Aname=value`; `${projectDir}` works |
@@ -146,3 +147,8 @@ each other's cached resources, linked manifest, or dex.
 
 ## Tests
 `tools/test/.../ApkAssemblerCheck.java` verifies the zip copy + 4-byte / 4096-byte alignment with only a JDK.
+
+## Kotlin (experimental)
+
+`.kt` files in `java/` or `kotlin/` are compiled by the separate **PixelX Kotlin** app, built from
+`kotlin-plugin/`. Install its APK next to PixelX. Compose is not supported yet.

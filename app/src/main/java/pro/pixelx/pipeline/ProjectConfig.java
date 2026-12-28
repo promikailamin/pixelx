@@ -29,7 +29,7 @@ public final class ProjectConfig {
             "abiFilters", "libraryName", "cFlags", "cppFlags", "ldFlags", "cStandard", "cppStandard",
             "cmakeArgs", "aapt2Args", "ecjArgs", "manifestPlaceholders", "buildConfig",
             "buildConfigFields", "excludeResources", "viewBinding", "aidlDirs",
-            "annotationProcessors", "processorClasses", "annotationProcessorOptions", "minify", "proguardFiles", "signing", "dependencies"));
+            "annotationProcessors", "processorClasses", "annotationProcessorOptions", "kotlincArgs", "minify", "proguardFiles", "signing", "dependencies"));
 
     private final Map<String, Object> values;
 

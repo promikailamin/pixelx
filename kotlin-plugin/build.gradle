@@ -1,0 +1,87 @@
+import javax.inject.Inject
+
+apply plugin: "com.android.application"
+
+// "PixelX Kotlin": the Kotlin compiler as dex code. PixelX loads it from this installed APK, so the
+// main app stays small. Nothing here is shrunk: the compiler finds its classes by name.
+def kotlinVersion = "2.4.21"
+
+// The standard library that apps built on the phone compile against and ship.
+def stdlib = configurations.create("stdlib") {
+    canBeConsumed = false
+    canBeResolved = true
+    transitive = false
+}
+
+abstract class CollectStdlib extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getLibs()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+    @Inject abstract FileSystemOperations getFs()
+
+    @TaskAction
+    void collect() {
+        fs.sync {
+            from(libs)
+            into(outputDir.dir("stdlib"))
+        }
+    }
+}
+
+def collectStdlib = tasks.register("collectStdlib", CollectStdlib) {
+    libs.from(stdlib)
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(collectStdlib) { it.outputDir }
+    }
+}
+
+android {
+    namespace = "pro.pixelx.kotlin"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "pro.pixelx.kotlin"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = kotlinVersion
+    }
+
+    packaging {
+        resources.excludes += "META-INF/DEPENDENCIES"
+        resources.pickFirsts += "META-INF/LICENSE*"
+        resources.pickFirsts += "META-INF/NOTICE*"
+    }
+
+    def keystore = System.getenv("PIXELX_KEYSTORE")
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+                keyAlias = "pixelx"
+                keyPassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-compiler-embeddable:${kotlinVersion}"
+    implementation files("../app/libs/javax.jar")      // Android has no javax.lang.model
+    stdlib "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
+    stdlib "org.jetbrains:annotations:13.0"
+}

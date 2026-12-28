@@ -45,6 +45,8 @@ public final class Pipeline {
          * java.lang.invoke.LambdaMetafactory, which ECJ requires to compile any lambda.
          */
         public List<File> extra_libs = new ArrayList<>();
+        /** Set when the project has Kotlin. */
+        public KotlinCompiler kotlin;
         /** Downloaded annotation processor jars. */
         public List<File> processors = new ArrayList<>();
         /** PKCS#8 (DER) private key and X.509 (PEM) certificate used for signing. */
@@ -149,7 +151,7 @@ public final class Pipeline {
 
         // 2 + 3. the project's own code: skipped when neither sources, R.java nor libraries changed
         List<File> sources = new ArrayList<>();
-        for (File dir : config.files(c.project_dir, "sourceDirs", "java")) if (dir.isDirectory()) sources.add(dir);
+        for (File dir : config.files(c.project_dir, "sourceDirs", "java", "kotlin")) if (dir.isDirectory()) sources.add(dir);
         sources.add(gen);
         File build_config = BuildConfigWriter.write(config, manifest_text, new File(c.work_dir, "buildconfig"));
         if (build_config != null) sources.add(build_config);
@@ -182,7 +184,8 @@ public final class Pipeline {
             }
         }
         String code_key = BuildCache.key(java_version, ecj_args, libs_key, c.extra_libs, sources,
-                processor_jars, processor_names, processor_args);
+                processor_jars, processor_names, processor_args,
+                c.kotlin == null ? "" : c.kotlin.version, config.list("kotlincArgs"));
         File code = cache.get("project_dex", BuildCache.key(code_key, minify), 4, tmp -> {
             step("2/5  ECJ: compile Java");
             File classes = new File(tmp, "classes");
@@ -190,7 +193,16 @@ public final class Pipeline {
             AnnotationProcessing processing = processor_jars.isEmpty() ? null
                     : processing(cache, processor_jars, processor_names, processor_args,
                             android_jar, new File(tmp, "generated"));
-            JavaCompiler.compile(sources, classpath(android_jar), classes, java_version, ecj_args,
+            List<File> java_classpath = classpath(android_jar);
+            if (KotlinCompiler.present(sources)) {      // first, so that Java can use the result
+                if (c.kotlin == null) throw new BuildException("This project has Kotlin, "
+                        + "but no Kotlin compiler was given.");
+                c.kotlin.compile(sources, java_classpath, classes, java_version,
+                        config.list("kotlincArgs"), log);
+                java_classpath = new ArrayList<>(java_classpath);
+                java_classpath.add(classes);
+            }
+            JavaCompiler.compile(sources, java_classpath, classes, java_version, ecj_args,
                     processing, log);
             if (Files2.list_recursively(classes, ".class").isEmpty()) {
                 throw new BuildException("No .class files were produced");

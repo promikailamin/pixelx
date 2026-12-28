@@ -8,6 +8,7 @@
     <!-- The PixelX NDK plugin, so Android 11+ lets PixelX see it. -->
     <queries>
         <package android:name="pro.pixelx.ndk" />
+        <package android:name="pro.pixelx.kotlin" />
     </queries>
 
     <application

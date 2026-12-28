@@ -117,5 +117,6 @@ jobs:
           name: pixelx-apk
           path: |
             app/build/outputs/apk/release/*.apk
+            kotlin-plugin/build/outputs/apk/release/*.apk
           retention-days: 30
           if-no-files-found: error
