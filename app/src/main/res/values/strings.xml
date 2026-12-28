@@ -51,4 +51,13 @@
     <string name="no_downloads">Nothing downloaded yet.</string>
     <string name="no_libraries">No libraries downloaded yet.</string>
     <string name="plugin_about">PixelX NDK: builds C/C++ in a project\'s jni folder.</string>
+    <string name="copy_over">Copy -&gt;</string>
+    <string name="move_over">Move -&gt;</string>
+    <string name="rename">Rename</string>
+    <string name="tools">Tools</string>
+    <string name="compress">Compress</string>
+    <string name="properties">Properties</string>
+    <string name="share">Share</string>
+    <string name="open_with">Open with…</string>
+    <string name="add_bookmark">Add bookmark</string>
 </resources>

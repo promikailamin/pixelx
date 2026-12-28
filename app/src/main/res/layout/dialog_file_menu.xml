@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:paddingTop="8dp" android:paddingBottom="8dp" android:background="@drawable/bg_menu">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/copy" style="@style/FileAction" android:drawableLeft="@drawable/ic_copy"
+            android:text="@string/copy_over" />
+        <TextView android:id="@+id/move" style="@style/FileAction" android:drawableLeft="@drawable/ic_cut"
+            android:text="@string/move_over" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/delete" style="@style/FileAction" android:drawableLeft="@drawable/ic_delete"
+            android:text="@string/delete" />
+        <TextView android:id="@+id/rename" style="@style/FileAction" android:drawableLeft="@drawable/ic_edit"
+            android:text="@string/rename" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/tools" style="@style/FileAction" android:drawableLeft="@drawable/ic_tools"
+            android:text="@string/tools" />
+        <TextView android:id="@+id/compress" style="@style/FileAction" android:drawableLeft="@drawable/ic_compress"
+            android:text="@string/compress" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/properties" style="@style/FileAction" android:drawableLeft="@drawable/ic_info"
+            android:text="@string/properties" />
+        <TextView android:id="@+id/share" style="@style/FileAction" android:drawableLeft="@drawable/ic_share"
+            android:text="@string/share" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/open_with" style="@style/FileAction" android:drawableLeft="@drawable/ic_check"
+            android:text="@string/open_with" />
+        <TextView android:id="@+id/bookmark" style="@style/FileAction" android:drawableLeft="@drawable/ic_bookmark"
+            android:text="@string/add_bookmark" />
+    </LinearLayout>
+</LinearLayout>
