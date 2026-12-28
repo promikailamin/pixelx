@@ -216,6 +216,171 @@ public final class ProjectActivity extends Activity {
         watch();
     }
 
+    private static String extension(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 && dot < name.length() - 1
+                ? name.substring(dot + 1).toLowerCase(Locale.ROOT)
+                : "";
+    }
+
+    private static int fileIcon(String name) {
+        switch (extension(name)) {
+            case "java":
+                return R.drawable.ic_file_java;
+            case "kt":
+            case "kts":
+                return R.drawable.ic_file_kotlin;
+            case "xml":
+            case "html":
+            case "htm":
+            case "svg":
+                return R.drawable.ic_file_xml;
+            case "json":
+                return R.drawable.ic_file_json;
+            case "cpp":
+            case "cc":
+            case "cxx":
+            case "hpp":
+            case "hh":
+            case "hxx":
+                return R.drawable.ic_file_cpp;
+            case "c":
+            case "h":
+                return R.drawable.ic_file_c;
+            case "js":
+            case "ts":
+            case "py":
+            case "sh":
+            case "css":
+            case "gradle":
+            case "groovy":
+            case "mk":
+            case "cmake":
+            case "smali":
+            case "aidl":
+                return R.drawable.ic_file_code;
+            case "txt":
+            case "md":
+            case "markdown":
+            case "log":
+            case "properties":
+            case "pro":
+            case "cfg":
+            case "conf":
+            case "ini":
+            case "yml":
+            case "yaml":
+            case "toml":
+            case "csv":
+            case "tsv":
+                return R.drawable.ic_file_text;
+            case "png":
+            case "jpg":
+            case "jpeg":
+            case "webp":
+            case "gif":
+            case "bmp":
+                return R.drawable.ic_file_image;
+            case "zip":
+            case "jar":
+            case "aar":
+            case "tar":
+            case "gz":
+            case "7z":
+            case "rar":
+                return R.drawable.ic_file_archive;
+            case "apk":
+            case "aab":
+            case "apks":
+                return R.drawable.ic_file_apk;
+            case "so":
+            case "dex":
+            case "class":
+            case "o":
+            case "a":
+            case "bin":
+            case "elf":
+            case "db":
+            case "sqlite":
+            case "keystore":
+            case "jks":
+                return R.drawable.ic_file_binary;
+            default:
+                return R.drawable.ic_file;
+        }
+    }
+
+    private int fileTint(String name) {
+        switch (extension(name)) {
+            case "java":
+                return 0xFFCC7832;
+            case "kt":
+            case "kts":
+                return 0xFF9B72CF;
+            case "xml":
+            case "html":
+            case "htm":
+            case "svg":
+            case "c":
+            case "h":
+                return 0xFF6897BB;
+            case "json":
+                return 0xFFFFC66D;
+            case "cpp":
+            case "cc":
+            case "cxx":
+            case "hpp":
+            case "hh":
+            case "hxx":
+                return 0xFF4C8DFF;
+            case "js":
+            case "ts":
+            case "py":
+            case "sh":
+            case "css":
+            case "gradle":
+            case "groovy":
+            case "mk":
+            case "cmake":
+            case "smali":
+            case "aidl":
+                return 0xFF9AA7C2;
+            case "png":
+            case "jpg":
+            case "jpeg":
+            case "webp":
+            case "gif":
+            case "bmp":
+                return 0xFF6A8759;
+            case "zip":
+            case "jar":
+            case "aar":
+            case "tar":
+            case "gz":
+            case "7z":
+            case "rar":
+                return 0xFFFFB74D;
+            case "apk":
+            case "aab":
+            case "apks":
+                return 0xFF7CB342;
+            case "so":
+            case "dex":
+            case "class":
+            case "o":
+            case "a":
+            case "bin":
+            case "elf":
+            case "db":
+            case "sqlite":
+            case "keystore":
+            case "jks":
+                return ui.color(R.color.subtle);
+            default:
+                return ui.color(R.color.text);
+        }
+    }
+
     /** One side: a folder of the project with its own history. */
     private final class Pane extends BaseAdapter {
         final ListView list;
@@ -291,9 +456,7 @@ public final class ProjectActivity extends Activity {
                     .putExtra(EditorActivity.EXTRA_FILE, file.getPath()));
         }
 
-        @Override public int getCount() { return entries.size(); }
-        @Override public File getItem(int i) { return entries.get(i); }
-        @Override public long getItemId(int i) { return i; }
+        @Override public int getCount() { return entries.size(); }\n        @Override public File getItem(int i) { return entries.get(i); }\n        @Override public long getItemId(int i) { return i; }
 
         @Override
         public View getView(int position, View reuse, ViewGroup parent) {
@@ -301,8 +464,8 @@ public final class ProjectActivity extends Activity {
             File file = entries.get(position);
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
-            icon.setImageResource(folder ? R.drawable.ic_folder : R.drawable.ic_file);
-            icon.setImageTintList(ColorStateList.valueOf(ui.color(R.color.text)));
+            icon.setImageResource(folder ? R.drawable.ic_folder : fileIcon(file.getName()));
+            icon.setImageTintList(ColorStateList.valueOf(folder ? ui.color(R.color.text) : fileTint(file.getName())));
             ((TextView) row.findViewById(R.id.name)).setText(file == null ? ".." : file.getName());
             TextView when = row.findViewById(R.id.date);
             when.setVisibility(file == null ? View.GONE : View.VISIBLE);
