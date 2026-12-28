@@ -85,9 +85,9 @@ public final class Pipeline {
         for (String key : config.unknown_keys()) log.log("warning: config.json: unknown key \"" + key + "\"");
 
         // config.json wins over the manifest; it is applied to a copy, never to the project's file.
-        File manifest_to_link = config.patch_manifest(manifest,
+        File patched_manifest = config.patch_manifest(manifest,
                 new File(new File(c.work_dir, "manifest"), "AndroidManifest.xml"));
-        String manifest_text = new String(Files.readAllBytes(manifest_to_link.toPath()), StandardCharsets.UTF_8);
+        String manifest_text = new String(Files.readAllBytes(patched_manifest.toPath()), StandardCharsets.UTF_8);
         int min_sdk = sdk(config.min_sdk, manifest_text, "android:minSdkVersion", c.min_sdk);
         int target_sdk = sdk(config.target_sdk, manifest_text, "android:targetSdkVersion", c.target_sdk);
         File jni = ProjectConfig.resolve(c.project_dir, config.string("jniDir", "jni"));
@@ -111,6 +111,7 @@ public final class Pipeline {
             }
         }
         prepare_libs();
+        File manifest_to_link = merge_manifests(config, patched_manifest, manifest_text);
 
         // 1. resources
         step("1/5  AAPT2: compile + link resources");
@@ -180,7 +181,8 @@ public final class Pipeline {
         // 4. package + align
         step("4/5  Package + align APK");
         // Entry name -> file. The project is added last, so it replaces a library's file.
-        Map<String, File> extras = new LinkedHashMap<>();
+        Map<String, File> extras = new LinkedHashMap<>(JavaResources.extract(lib_jars,
+                config.list("excludeResources"), new File(c.work_dir, "javares")));
         for (File dir : lib_dirs) {
             add_files(extras, "assets/", new File(dir, "assets"));
             add_files(extras, "lib/", new File(dir, "jni"));
@@ -257,6 +259,27 @@ public final class Pipeline {
                 }
             }
         }
+    }
+
+    /** The app's manifest plus what the .aar libraries declare. */
+    private File merge_manifests(ProjectConfig config, File app, String app_text) throws Exception {
+        List<File> libraries = new ArrayList<>();
+        for (File dir : lib_dirs) {
+            File manifest = new File(dir, "AndroidManifest.xml");
+            if (manifest.isFile()) libraries.add(manifest);
+        }
+        if (libraries.isEmpty()) return app;
+        Map<String, String> placeholders = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : config.object("manifestPlaceholders").entrySet()) {
+            placeholders.put(e.getKey(), String.valueOf(e.getValue()));
+        }
+        String id = config.application_id != null ? config.application_id
+                : ProjectConfig.attribute(app_text, "manifest", "package");
+        if (id != null && !placeholders.containsKey("applicationId")) placeholders.put("applicationId", id);
+        File merged = new File(c.work_dir, "manifest/merged/AndroidManifest.xml");
+        ManifestMerger.merge(app, libraries, placeholders, merged);
+        log.log("merged " + libraries.size() + " library manifest(s)");
+        return merged;
     }
 
     private static int sdk(Integer configured, String manifest, String attr, int fallback) throws BuildException {

@@ -67,9 +67,8 @@ stored in the project's `config.json`:
     "dependencies": ["com.google.code.gson:gson:2.11.0"]
 
 Libraries and what they need come from Google Maven, Maven Central and JitPack; the highest
-version wins. After one download, builds work offline. Not supported: merging a library's
-AndroidManifest.xml (add its permissions and components yourself), Java resources inside jars,
-`+` and SNAPSHOT versions.
+version wins. After one download, builds work offline. Library manifests are merged into yours (yours wins; `tools:node="remove"` and
+`"replace"` work), and files inside their jars are packaged. Not supported: `+` and SNAPSHOT versions.
 
 ## C and C++
 With `jni/CMakeLists.txt`, CMake and Ninja (from the plugin) build what it describes, incrementally; every
@@ -114,6 +113,7 @@ the project folder.
 | `sourceDirs`, `resDirs`, `assetsDirs`, `jniLibsDirs` | folders (`java`, `res`, `assets`, `jniLibs`) |
 | `libDirs` | local `.jar` / `.aar` (`libs`) |
 | `dependencies` | Maven `group:name:version` |
+| `excludeResources` | files in library jars to leave out, e.g. `["META-INF/*.txt"]` |
 | `androidJar` | your own `android.jar` for the build (completion keeps the bundled one) |
 | `abiFilters` | ABIs to package, e.g. `["arm64-v8a"]` |
 | `jniDir`, `libraryName` | native sources (`jni`); library name without CMake (`app`) |
