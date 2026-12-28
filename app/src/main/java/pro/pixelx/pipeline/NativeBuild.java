@@ -43,6 +43,24 @@ public final class NativeBuild {
         }
     }
 
+    /** What config.json says about the native build. */
+    public static final class Options {
+        List<String> c_flags, cpp_flags, ld_flags, cmake_args;
+        String c_standard, cpp_standard, name;
+
+        static Options of(ProjectConfig config) {
+            Options o = new Options();
+            o.c_flags = config.list("cFlags");
+            o.cpp_flags = config.list("cppFlags");
+            o.ld_flags = config.list("ldFlags");
+            o.cmake_args = config.list("cmakeArgs");
+            o.c_standard = config.string("cStandard", null);
+            o.cpp_standard = config.string("cppStandard", null);
+            o.name = config.string("libraryName", "app");
+            return o;
+        }
+    }
+
     private NativeBuild() {}
 
     /** Whether there is anything to build. */
@@ -73,17 +91,17 @@ public final class NativeBuild {
      * Writes the libraries into {@code into/arm64-v8a/}. {@code work} is kept between builds, so
      * CMake only recompiles what changed.
      */
-    public static void build(Toolchain tools, File jni, File into, File work, Logger log, CancelToken cancel)
-            throws Exception {
+    public static void build(Toolchain tools, File jni, File into, File work, Options options,
+                             Logger log, CancelToken cancel) throws Exception {
         Files2.delete_recursively(into);
         if (new File(jni, "CMakeLists.txt").isFile()) {
-            cmake(tools, jni, into, work, log, cancel);
+            cmake(tools, jni, into, work, options, log, cancel);
             return;
         }
         File objects = new File(into.getParentFile(), "objects");
         Files2.delete_recursively(objects);
         Files2.mkdirs(objects);
-        File lib = new File(into, "arm64-v8a/libapp.so");
+        File lib = new File(into, "arm64-v8a/lib" + options.name + ".so");
         Files2.mkdirs(lib.getParentFile());
 
         List<String> common = Arrays.asList(
@@ -104,9 +122,12 @@ public final class NativeBuild {
             List<String> command = new ArrayList<>();
             command.add(new File(tools.bin, c ? "clang" : "clang++").getPath());
             command.addAll(common);
-            command.addAll(Arrays.asList(c ? "-std=c17" : "-std=c++17", "-fPIC", "-O2", "-ffunction-sections",
+            String standard = c ? (options.c_standard == null ? "c17" : "c" + number(options.c_standard))
+                    : (options.cpp_standard == null ? "c++17" : "c++" + number(options.cpp_standard));
+            command.addAll(Arrays.asList("-std=" + standard, "-fPIC", "-O2", "-ffunction-sections",
                     "-fdata-sections", "-Wall", "-fno-color-diagnostics", "-I", jni.getPath(),
                     "-c", source.getPath(), "-o", object.getPath()));
+            command.addAll(c ? options.c_flags : options.cpp_flags);    // last, so they win
             log.log("compile " + source.getName());
             run(tools, objects, log, cancel, command);
             built.add(object.getPath());
@@ -120,27 +141,29 @@ public final class NativeBuild {
         link.add("--unwindlib=libunwind");
         link.addAll(built);
         link.addAll(Arrays.asList("-o", lib.getPath(), "--ld-path=" + new File(tools.bin, "ld.lld"),
-                "-Wl,-soname,libapp.so", "-Wl,-z,max-page-size=16384", "-Wl,--gc-sections",
+                "-Wl,-soname," + lib.getName(), "-Wl,-z,max-page-size=16384", "-Wl,--gc-sections",
                 "-Wl,--no-undefined",
                 // common system libraries; --as-needed records only the ones the code really uses
                 "-Wl,--as-needed", "-llog", "-landroid", "-ljnigraphics", "-lEGL", "-lGLESv2", "-lGLESv3",
                 "-lOpenSLES", "-lz", "-lm"));
         if (cpp) link.add("-static-libstdc++");      // no libc++_shared.so to ship
-        log.log("link libapp.so");
+        link.addAll(options.ld_flags);
+        log.log("link " + lib.getName());
         run(tools, objects, log, cancel, link);
 
         run(tools, objects, log, cancel, Arrays.asList(
                 new File(tools.bin, "llvm-strip").getPath(), "--strip-unneeded", lib.getPath()));
-        log.log("libapp.so: " + lib.length() / 1024 + " KB");
+        log.log(lib.getName() + ": " + lib.length() / 1024 + " KB");
     }
 
-    private static void cmake(Toolchain tools, File jni, File into, File work, Logger log, CancelToken cancel)
-            throws Exception {
+    private static void cmake(Toolchain tools, File jni, File into, File work, Options options,
+                              Logger log, CancelToken cancel) throws Exception {
         if (tools.cmake == null) {
             throw new BuildException("This project uses CMake: update the PixelX NDK plugin.");
         }
         File build = new File(work, "build"), libs = new File(work, "libs");
-        String toolchain = toolchain_file(tools);
+        // The arguments are part of the stamp: a removed -D would otherwise stay in CMake's cache.
+        String toolchain = toolchain_file(tools, options) + "# " + options.cmake_args + "\n";
         // A changed toolchain (the plugin moves when updated) makes CMake's cache useless.
         File stamp = new File(work, "toolchain.cmake");
         if (!stamp.isFile() || !toolchain.equals(new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.UTF_8))) {
@@ -152,12 +175,16 @@ public final class NativeBuild {
         Files2.delete_recursively(libs);        // so a removed target doesn't stay in the APK
 
         String cmake = new File(tools.bin, "cmake").getPath();
-        run(tools, work, log, cancel, Arrays.asList(cmake, "-G", "Ninja",
+        List<String> configure = new ArrayList<>(Arrays.asList(cmake, "-G", "Ninja",
                 "-S", jni.getPath(), "-B", build.getPath(),
                 "-DCMAKE_MAKE_PROGRAM=" + new File(tools.bin, "ninja"),
                 "-DCMAKE_TOOLCHAIN_FILE=" + stamp,
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + libs));
+        if (options.c_standard != null) configure.add("-DCMAKE_C_STANDARD=" + number(options.c_standard));
+        if (options.cpp_standard != null) configure.add("-DCMAKE_CXX_STANDARD=" + number(options.cpp_standard));
+        configure.addAll(options.cmake_args);
+        run(tools, work, log, cancel, configure);
         run(tools, work, log, cancel, Arrays.asList(cmake, "--build", build.getPath()));
 
         List<File> built = new ArrayList<>();
@@ -177,7 +204,12 @@ public final class NativeBuild {
     }
 
     /** Tells CMake how to compile for the phone. */
-    private static String toolchain_file(Toolchain tools) throws BuildException {
+    /** "c++20", "gnu++20" or "20" -> "20". */
+    private static String number(String standard) {
+        return standard.replaceAll("^[A-Za-z+]*", "");
+    }
+
+    private static String toolchain_file(Toolchain tools, Options options) throws BuildException {
         File sysroot = new File(tools.root, "sysroot");
         String resource = "-resource-dir \"" + resource_dir(tools.root).getPath() + "\"";
         StringBuilder out = new StringBuilder();
@@ -193,14 +225,17 @@ public final class NativeBuild {
             set(out, "CMAKE_" + language + "_COMPILER",
                     new File(tools.bin, language.equals("CXX") ? "clang++" : "clang").getPath());
             set(out, "CMAKE_" + language + "_COMPILER_TARGET", TARGET);
-            set(out, "CMAKE_" + language + "_FLAGS_INIT", resource);
+            List<String> extra = language.equals("C") ? options.c_flags
+                    : language.equals("CXX") ? options.cpp_flags : new ArrayList<>();
+            set(out, "CMAKE_" + language + "_FLAGS_INIT", (resource + " " + String.join(" ", extra)).trim());
         }
         set(out, "CMAKE_POSITION_INDEPENDENT_CODE", "ON");
         set(out, "CMAKE_AR", new File(tools.bin, "llvm-ar").getPath());
         set(out, "CMAKE_RANLIB", new File(tools.bin, "llvm-ranlib").getPath());
         set(out, "CMAKE_STRIP", new File(tools.bin, "llvm-strip").getPath());
         String link = resource + " --ld-path=\"" + new File(tools.bin, "ld.lld") + "\" --rtlib=compiler-rt"
-                + " --unwindlib=libunwind -static-libstdc++ -Wl,-z,max-page-size=16384";
+                + " --unwindlib=libunwind -static-libstdc++ -Wl,-z,max-page-size=16384 "
+                + String.join(" ", options.ld_flags);
         for (String kind : new String[]{"EXE", "SHARED", "MODULE"}) set(out, "CMAKE_" + kind + "_LINKER_FLAGS_INIT", link);
         // find_library(log) and friends
         set(out, "CMAKE_LIBRARY_ARCHITECTURE", "aarch64-linux-android");

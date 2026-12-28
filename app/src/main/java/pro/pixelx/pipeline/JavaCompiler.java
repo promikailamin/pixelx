@@ -21,13 +21,14 @@ final class JavaCompiler {
     }
 
     static void compile(List<File> source_dirs, List<File> classpath, File classes_out,
-                        String java_version, Logger log) throws BuildException {
+                        String java_version, List<String> extra_args, Logger log) throws BuildException {
         List<String> args = new ArrayList<>();
         args.add("-" + java_version);       // e.g. -1.8 (lambdas are desugared later by D8)
         args.add("-nowarn");
         args.add("-encoding");
         args.add("UTF-8");
         args.add("-proc:none");            // no annotation processing
+        args.addAll(extra_args);
         args.add("-d");
         args.add(classes_out.getAbsolutePath());
         args.add("-cp");

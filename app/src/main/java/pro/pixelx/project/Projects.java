@@ -25,7 +25,7 @@ public final class Projects {
     private static final Pattern APP_NAME =
             Pattern.compile("<string\\s+name=\"app_name\"\\s*>(.*?)</string>", Pattern.DOTALL);
     private static final Pattern PACKAGE = Pattern.compile("\"package\"\\s*:\\s*\"([^\"]*)\"");
-    private static final Pattern ANDROIDX = Pattern.compile("\"androidx\"\\s*:\\s*(true|false)");
+    private static final Pattern ANDROIDX = Pattern.compile("\"(androidx|isUsingAndroidX)\"\\s*:\\s*(true|false)");
 
     /** @return why the package name is unusable, or null when it is fine */
     public static String packageError(String name) {
@@ -77,7 +77,8 @@ public final class Projects {
         if (!dir.mkdirs()) throw new IOException("Could not create " + dir);
 
         write(new File(dir, "config.json"), "{\n  \"package\": \"" + pkg + "\",\n"
-                + "  \"versionCode\": 1,\n  \"versionName\": \"1.0\",\n  \"androidx\": " + androidx + "\n}\n");
+                + "  \"versionCode\": 1,\n  \"versionName\": \"1.0\",\n"
+                + "  \"minSdk\": 23,\n  \"targetSdk\": 34,\n  \"androidx\": " + androidx + "\n}\n");
 
         String theme = androidx ? "@style/Theme.AppCompat.DayNight" : "@android:style/Theme.DeviceDefault";
         write(new File(dir, "AndroidManifest.xml"),
@@ -148,7 +149,7 @@ public final class Projects {
 
     public static boolean usesAndroidx(File project) {
         Matcher m = ANDROIDX.matcher(read(new File(project, "config.json")));
-        return m.find() && m.group(1).equals("true");
+        return m.find() && m.group(2).equals("true");
     }
 
     public static void setUsesAndroidx(File project, boolean on) throws IOException {
@@ -156,7 +157,7 @@ public final class Projects {
         String json = read(file).trim();
         Matcher m = ANDROIDX.matcher(json);
         if (m.find()) {
-            json = m.replaceFirst("\"androidx\": " + on);
+            json = m.replaceFirst("\"$1\": " + on);
         } else if (json.startsWith("{")) {
             String rest = json.substring(1).trim();
             json = "{\n  \"androidx\": " + on + (rest.equals("}") ? "\n" : ",\n  ") + rest;
