@@ -353,8 +353,9 @@ public final class ProjectActivity extends Activity {
         d.setContentView(box);
         Window window = d.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setDimAmount(0.4f);
         d.show();
-        window.setLayout(Math.min(ui.dp(330), getResources().getDisplayMetrics().widthPixels - ui.dp(32)),
+        window.setLayout(Math.min(ui.dp(320), getResources().getDisplayMetrics().widthPixels - ui.dp(32)),
                 ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 

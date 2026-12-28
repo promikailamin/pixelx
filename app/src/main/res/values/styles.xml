@@ -84,18 +84,18 @@
     <style name="BarButton" parent="IconButton">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_height">56dp</item>
     </style>
     <style name="FileAction">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_height">45dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:gravity">center_vertical</item>
-        <item name="android:paddingLeft">10dp</item>
-        <item name="android:drawablePadding">10dp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:drawablePadding">12dp</item>
         <item name="android:drawableTint">@color/text</item>
         <item name="android:textColor">@color/text</item>
-        <item name="android:textSize">16sp</item>
+        <item name="android:textSize">15sp</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
         <item name="android:background">@drawable/bg_row</item>
