@@ -69,18 +69,17 @@ public final class NdkPlugin {
         File root = new File(home, "root");
         File stamp = new File(home, "stamp");
         String current = String.valueOf(info.lastUpdateTime);
-        if (!stamp.isFile() || !current.equals(new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.UTF_8))) {
+        // Older plugins have no CMake; C/C++ without CMakeLists.txt still builds with them.
+        boolean has_cmake = new File(tools, "libpx_cmake.so").isFile();
+        File cmake = new File(home, "cmake");
+        if (!stamp.isFile() || !current.equals(new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.UTF_8))
+                || has_cmake && !new File(cmake, "Modules").isDirectory()) {
             log.log("Unpacking the NDK headers and libraries ...");
             Projects.delete(home);
             if (!root.mkdirs()) throw new IOException("Could not create " + root);
-            File zip = new File(home, "toolchain.zip");
-            try (InputStream in = context.createPackageContext(PACKAGE, 0).getAssets().open("toolchain.zip");
-                 OutputStream out = new FileOutputStream(zip)) {
-                byte[] buf = new byte[64 * 1024];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-            }
-            NativeBuild.unpack(zip, root);
-            if (!zip.delete()) log.log("Could not delete " + zip);
+            Context plugin = context.createPackageContext(PACKAGE, 0);
+            unpack(plugin, "toolchain.zip", home, root);
+            if (has_cmake) unpack(plugin, "cmake.zip", home, cmake);
             Files.write(stamp.toPath(), current.getBytes(StandardCharsets.UTF_8));
         }
 
@@ -92,7 +91,24 @@ public final class NdkPlugin {
         link(bin, "clang++", new File(tools, "libpx_clang.so"));
         link(bin, "ld.lld", new File(tools, "libpx_lld.so"));
         link(bin, "llvm-strip", new File(tools, "libpx_objcopy.so"));
-        return new NativeBuild.Toolchain(bin, root, tools);
+        if (has_cmake) {
+            link(bin, "cmake", new File(tools, "libpx_cmake.so"));
+            link(bin, "ninja", new File(tools, "libpx_ninja.so"));
+            link(bin, "llvm-ar", new File(tools, "libpx_ar.so"));
+            link(bin, "llvm-ranlib", new File(tools, "libpx_ar.so"));
+        }
+        return new NativeBuild.Toolchain(bin, root, tools, has_cmake ? cmake : null);
+    }
+
+    private static void unpack(Context plugin, String asset, File temp, File into) throws IOException {
+        File zip = new File(temp, asset);
+        try (InputStream in = plugin.getAssets().open(asset); OutputStream out = new FileOutputStream(zip)) {
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        if (!into.isDirectory() && !into.mkdirs()) throw new IOException("Could not create " + into);
+        NativeBuild.unpack(zip, into);
+        Files.deleteIfExists(zip.toPath());
     }
 
     private static void link(File bin, String name, File target) throws IOException {

@@ -144,10 +144,10 @@ public final class Pipeline {
 
         File native_libs = new File(out, "native");
         File jni = new File(c.project_dir, "jni");
-        if (!NativeBuild.sources(jni).isEmpty()) {
+        if (NativeBuild.present(jni)) {
             step("NDK: build C/C++");
             if (c.ndk == null) throw new BuildException("This project has C/C++ in jni/: PixelX NDK is needed.");
-            NativeBuild.build(c.ndk, jni, native_libs, log, c.cancel);
+            NativeBuild.build(c.ndk, jni, native_libs, new File(c.work_dir, "cmake"), log, c.cancel);
         }
 
         // 4. package + align

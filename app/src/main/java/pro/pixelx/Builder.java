@@ -265,7 +265,7 @@ public final class Builder {
         c.min_sdk = androidx || !declared.isEmpty() ? 23 : 21;   // recent libraries need 23
         c.target_sdk = 34;
         c.cancel = cancel;
-        if (!NativeBuild.sources(new File(project_dir, "jni")).isEmpty()) {
+        if (NativeBuild.present(new File(project_dir, "jni"))) {
             c.ndk = NdkPlugin.toolchain(context, log);
             c.min_sdk = Math.max(c.min_sdk, NativeBuild.MIN_SDK);
         }
