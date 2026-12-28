@@ -5,6 +5,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -12,8 +14,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Builds a project's {@code jni/} folder into {@code libapp.so} with the clang of the PixelX NDK
- * plugin: every .c/.cpp file is compiled, then all are linked. No Android imports, so it runs on
+ * Builds a project's {@code jni/} folder with the tools of the PixelX NDK plugin. With a
+ * {@code jni/CMakeLists.txt}, CMake and Ninja build whatever it describes; without one, every
+ * .c/.cpp file is compiled and linked into {@code libapp.so}. No Android imports, so it runs on
  * a desktop JVM too.
  */
 public final class NativeBuild {
@@ -22,14 +25,18 @@ public final class NativeBuild {
     private static final String TARGET = "aarch64-linux-android" + MIN_SDK;
 
     public static final class Toolchain {
-        /** clang, clang++, ld.lld and llvm-strip. */
+        /** clang, clang++, ld.lld, llvm-strip and, with CMake, cmake, ninja, llvm-ar, llvm-ranlib. */
         final File bin;
         /** Holds sysroot/ and lib/clang/. */
         final File root;
         /** The shared libraries the tools load, or null when the system finds them itself. */
         final File libraries;
 
-        public Toolchain(File bin, File root, File libraries) {
+        /** CMake's Modules/ and Templates/, or null when the plugin has no CMake. */
+        final File cmake;
+
+        public Toolchain(File bin, File root, File libraries, File cmake) {
+            this.cmake = cmake;
             this.bin = bin;
             this.root = root;
             this.libraries = libraries;
@@ -37,6 +44,11 @@ public final class NativeBuild {
     }
 
     private NativeBuild() {}
+
+    /** Whether there is anything to build. */
+    public static boolean present(File jni) throws IOException {
+        return new File(jni, "CMakeLists.txt").isFile() || !sources(jni).isEmpty();
+    }
 
     /** C and C++ files under {@code jni}, in a stable order. */
     public static List<File> sources(File jni) throws IOException {
@@ -57,8 +69,17 @@ public final class NativeBuild {
         Files2.extract_zip(zip, into);
     }
 
-    /** Writes {@code into/arm64-v8a/libapp.so}. */
-    public static void build(Toolchain tools, File jni, File into, Logger log, CancelToken cancel) throws Exception {
+    /**
+     * Writes the libraries into {@code into/arm64-v8a/}. {@code work} is kept between builds, so
+     * CMake only recompiles what changed.
+     */
+    public static void build(Toolchain tools, File jni, File into, File work, Logger log, CancelToken cancel)
+            throws Exception {
+        Files2.delete_recursively(into);
+        if (new File(jni, "CMakeLists.txt").isFile()) {
+            cmake(tools, jni, into, work, log, cancel);
+            return;
+        }
         File objects = new File(into.getParentFile(), "objects");
         Files2.delete_recursively(objects);
         Files2.mkdirs(objects);
@@ -100,7 +121,10 @@ public final class NativeBuild {
         link.addAll(built);
         link.addAll(Arrays.asList("-o", lib.getPath(), "--ld-path=" + new File(tools.bin, "ld.lld"),
                 "-Wl,-soname,libapp.so", "-Wl,-z,max-page-size=16384", "-Wl,--gc-sections",
-                "-Wl,--no-undefined", "-llog", "-landroid"));
+                "-Wl,--no-undefined",
+                // common system libraries; --as-needed records only the ones the code really uses
+                "-Wl,--as-needed", "-llog", "-landroid", "-ljnigraphics", "-lEGL", "-lGLESv2", "-lGLESv3",
+                "-lOpenSLES", "-lz", "-lm"));
         if (cpp) link.add("-static-libstdc++");      // no libc++_shared.so to ship
         log.log("link libapp.so");
         run(tools, objects, log, cancel, link);
@@ -108,6 +132,90 @@ public final class NativeBuild {
         run(tools, objects, log, cancel, Arrays.asList(
                 new File(tools.bin, "llvm-strip").getPath(), "--strip-unneeded", lib.getPath()));
         log.log("libapp.so: " + lib.length() / 1024 + " KB");
+    }
+
+    private static void cmake(Toolchain tools, File jni, File into, File work, Logger log, CancelToken cancel)
+            throws Exception {
+        if (tools.cmake == null) {
+            throw new BuildException("This project uses CMake: update the PixelX NDK plugin.");
+        }
+        File build = new File(work, "build"), libs = new File(work, "libs");
+        String toolchain = toolchain_file(tools);
+        // A changed toolchain (the plugin moves when updated) makes CMake's cache useless.
+        File stamp = new File(work, "toolchain.cmake");
+        if (!stamp.isFile() || !toolchain.equals(new String(Files.readAllBytes(stamp.toPath()), StandardCharsets.UTF_8))) {
+            Files2.delete_recursively(work);
+            Files2.mkdirs(work);
+            Files.write(stamp.toPath(), toolchain.getBytes(StandardCharsets.UTF_8));
+        }
+        Files2.mkdirs(build);
+        Files2.delete_recursively(libs);        // so a removed target doesn't stay in the APK
+
+        String cmake = new File(tools.bin, "cmake").getPath();
+        run(tools, work, log, cancel, Arrays.asList(cmake, "-G", "Ninja",
+                "-S", jni.getPath(), "-B", build.getPath(),
+                "-DCMAKE_MAKE_PROGRAM=" + new File(tools.bin, "ninja"),
+                "-DCMAKE_TOOLCHAIN_FILE=" + stamp,
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + libs));
+        run(tools, work, log, cancel, Arrays.asList(cmake, "--build", build.getPath()));
+
+        List<File> built = new ArrayList<>();
+        if (libs.isDirectory()) {
+            for (File f : Files2.list_recursively(libs, "")) if (f.getName().endsWith(".so")) built.add(f);
+        }
+        if (built.isEmpty()) throw new BuildException("CMake made no shared library (add_library(... SHARED ...))");
+        File abi = new File(into, "arm64-v8a");
+        Files2.mkdirs(abi);
+        for (File f : built) {
+            File lib = new File(abi, f.getName());
+            Files.copy(f.toPath(), lib.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            run(tools, work, log, cancel, Arrays.asList(
+                    new File(tools.bin, "llvm-strip").getPath(), "--strip-unneeded", lib.getPath()));
+            log.log(lib.getName() + ": " + lib.length() / 1024 + " KB");
+        }
+    }
+
+    /** Tells CMake how to compile for the phone. */
+    private static String toolchain_file(Toolchain tools) throws BuildException {
+        File sysroot = new File(tools.root, "sysroot");
+        String resource = "-resource-dir \"" + resource_dir(tools.root).getPath() + "\"";
+        StringBuilder out = new StringBuilder();
+        // "Linux", not "Android": CMake's Android mode insists on a full desktop NDK layout.
+        set(out, "CMAKE_SYSTEM_NAME", "Linux");
+        set(out, "CMAKE_SYSTEM_PROCESSOR", "aarch64");
+        set(out, "ANDROID", "TRUE");
+        set(out, "ANDROID_ABI", "arm64-v8a");
+        set(out, "CMAKE_ANDROID_ARCH_ABI", "arm64-v8a");
+        set(out, "ANDROID_PLATFORM", "android-" + MIN_SDK);
+        set(out, "CMAKE_SYSROOT", sysroot.getPath());
+        for (String language : new String[]{"C", "CXX", "ASM"}) {
+            set(out, "CMAKE_" + language + "_COMPILER",
+                    new File(tools.bin, language.equals("CXX") ? "clang++" : "clang").getPath());
+            set(out, "CMAKE_" + language + "_COMPILER_TARGET", TARGET);
+            set(out, "CMAKE_" + language + "_FLAGS_INIT", resource);
+        }
+        set(out, "CMAKE_POSITION_INDEPENDENT_CODE", "ON");
+        set(out, "CMAKE_AR", new File(tools.bin, "llvm-ar").getPath());
+        set(out, "CMAKE_RANLIB", new File(tools.bin, "llvm-ranlib").getPath());
+        set(out, "CMAKE_STRIP", new File(tools.bin, "llvm-strip").getPath());
+        String link = resource + " --ld-path=\"" + new File(tools.bin, "ld.lld") + "\" --rtlib=compiler-rt"
+                + " --unwindlib=libunwind -static-libstdc++ -Wl,-z,max-page-size=16384";
+        for (String kind : new String[]{"EXE", "SHARED", "MODULE"}) set(out, "CMAKE_" + kind + "_LINKER_FLAGS_INIT", link);
+        // find_library(log) and friends
+        set(out, "CMAKE_LIBRARY_ARCHITECTURE", "aarch64-linux-android");
+        set(out, "CMAKE_SYSTEM_LIBRARY_PATH", "/usr/lib/aarch64-linux-android/" + MIN_SDK);
+        set(out, "CMAKE_FIND_ROOT_PATH", sysroot.getPath());
+        set(out, "CMAKE_FIND_ROOT_PATH_MODE_PROGRAM", "NEVER");
+        set(out, "CMAKE_FIND_ROOT_PATH_MODE_LIBRARY", "ONLY");
+        set(out, "CMAKE_FIND_ROOT_PATH_MODE_INCLUDE", "ONLY");
+        set(out, "CMAKE_PLATFORM_NO_VERSIONED_SONAME", "1");
+        return out.toString();
+    }
+
+    private static void set(StringBuilder out, String name, String value) {
+        out.append("set(").append(name).append(" \"").append(value.replace("\\", "\\\\").replace("\"", "\\\""))
+                .append("\")\n");
     }
 
     /** lib/clang/&lt;version&gt;: clang's own headers and runtime libraries. */
@@ -124,6 +232,7 @@ public final class NativeBuild {
         Map<String, String> env = builder.environment();
         env.put("TMPDIR", temp.getPath());          // Android has no /tmp
         if (tools.libraries != null) env.put("LD_LIBRARY_PATH", tools.libraries.getPath());
+        if (tools.cmake != null) env.put("CMAKE_ROOT", tools.cmake.getPath());
         Process process = builder.start();
         cancel.watch(process);
         try (BufferedReader out = new BufferedReader(

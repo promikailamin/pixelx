@@ -72,6 +72,10 @@ AndroidManifest.xml (add its permissions and components yourself), Java resource
 `+` and SNAPSHOT versions.
 
 ## C and C++
+With `jni/CMakeLists.txt`, CMake and Ninja (from the plugin) build what it describes, incrementally; every
+shared library it makes goes into the APK. Prebuilt libraries go in `jniLibs/arm64-v8a/`. `Android.mk`
+(ndk-build) is not supported. Without a CMakeLists.txt:
+
 Install the **PixelX NDK** plugin ([pixelx_ndk](https://github.com/promikailamin/pixelx_ndk)). Every
 `.c`/`.cpp` file in a project's `jni/` folder is then built into `libapp.so` (arm64, Android 7+;
 building needs Android 9+). The **C++** switch in New project creates a working example.
