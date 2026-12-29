@@ -51,6 +51,9 @@ android {
 
     packaging {
         resources.excludes += "META-INF/DEPENDENCIES"
+        // The compiler jar and the stdlib carry the same builtins files.
+        resources.pickFirsts += "**/*.kotlin_builtins"
+        resources.pickFirsts += "META-INF/**/*.kotlin_module"
         resources.pickFirsts += "META-INF/LICENSE*"
         resources.pickFirsts += "META-INF/NOTICE*"
     }
