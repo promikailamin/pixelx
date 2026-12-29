@@ -67,9 +67,8 @@ stored in the project's `config.json`:
     "dependencies": ["com.google.code.gson:gson:2.11.0"]
 
 Libraries and what they need come from Google Maven, Maven Central and JitPack; the highest
-version wins. After one download, builds work offline. Not supported: merging a library's
-AndroidManifest.xml (add its permissions and components yourself), Java resources inside jars,
-`+` and SNAPSHOT versions.
+version wins. After one download, builds work offline. Library manifests are merged into yours (yours wins; `tools:node="remove"` and
+`"replace"` work), and files inside their jars are packaged. Not supported: `+` and SNAPSHOT versions.
 
 ## C and C++
 With `jni/CMakeLists.txt`, CMake and Ninja (from the plugin) build what it describes, incrementally; every
@@ -114,6 +113,16 @@ the project folder.
 | `sourceDirs`, `resDirs`, `assetsDirs`, `jniLibsDirs` | folders (`java`, `res`, `assets`, `jniLibs`) |
 | `libDirs` | local `.jar` / `.aar` (`libs`) |
 | `dependencies` | Maven `group:name:version` |
+| `viewBinding` | `true` generates `XxxBinding` classes from the layouts |
+| `aidlDirs` | where `.aidl` files are (`aidl`, `java`) |
+| `kotlincArgs` | extra Kotlin compiler arguments (Kotlin needs the PixelX Kotlin app) |
+| `annotationProcessors` | Java annotation processors: coordinates or `.jar` paths |
+| `processorClasses` | processor class names, when not all of a jar's should run |
+| `annotationProcessorOptions` | `{"name": "value"}` passed as `-Aname=value`; `${projectDir}` works |
+| `minify` | `true` shrinks and renames with R8; `mapping.txt` lands next to the APK |
+| `proguardFiles` | R8 rule files (`proguard-rules.pro` if it exists) |
+| `signing` | your own key, see below (else the public testkey) |
+| `excludeResources` | files in library jars to leave out, e.g. `["META-INF/*.txt"]` |
 | `androidJar` | your own `android.jar` for the build (completion keeps the bundled one) |
 | `abiFilters` | ABIs to package, e.g. `["arm64-v8a"]` |
 | `jniDir`, `libraryName` | native sources (`jni`); library name without CMake (`app`) |
@@ -123,8 +132,13 @@ the project folder.
 | `manifestPlaceholders` | fills `${name}` in the manifest (`applicationId` is built in) |
 | `buildConfig`, `buildConfigFields` | generate `BuildConfig.java` |
 
-Not supported: `compileSdk` (use `androidJar`), R8 shrinking, build types and flavors, your own
-signing key, Kotlin.
+`abiFilters` also picks what the NDK builds: `arm64-v8a` (default), `armeabi-v7a`, `x86`, `x86_64`.
+
+Your own key (PKCS12, BKS or `.jks`); keep this file out of public repositories:
+
+    "signing": { "storeFile": "my.jks", "storePassword": "...", "keyAlias": "key0", "keyPassword": "..." }
+
+Not supported: `compileSdk` (use `androidJar`), resource shrinking, build types and flavors, Kotlin.
 
 ## Caches
 Each project gets its own build+cache folder under `files/work/<project>/` (the
@@ -133,3 +147,8 @@ each other's cached resources, linked manifest, or dex.
 
 ## Tests
 `tools/test/.../ApkAssemblerCheck.java` verifies the zip copy + 4-byte / 4096-byte alignment with only a JDK.
+
+## Kotlin (experimental)
+
+`.kt` files in `java/` or `kotlin/` are compiled by the separate **PixelX Kotlin** app, built from
+`kotlin-plugin/`. Install its APK next to PixelX. Compose is not supported yet.

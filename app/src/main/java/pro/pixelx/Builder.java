@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import pro.pixelx.pipeline.KotlinCompiler;
 import pro.pixelx.pipeline.BuildManager;
 import pro.pixelx.pipeline.CancelToken;
 import pro.pixelx.pipeline.Dependencies;
@@ -144,6 +145,25 @@ public final class Builder {
         return Dependencies.class_jars(ProjectConfig.dependencies(project), lock_file(context, project));
     }
 
+    private static boolean has_kotlin(File project) throws IOException {
+        for (File dir : ProjectConfig.load(project).files(project, "sourceDirs", "java", "kotlin")) {
+            if (KotlinCompiler.present(dir)) return true;
+        }
+        return false;
+    }
+
+    /** The plugin's standard library, unless a dependency asked for a newer one. */
+    private static void add_stdlib(Context context, List<File> libraries, String version) throws Exception {
+        Pattern stdlib = Pattern.compile("kotlin-stdlib(-jdk7|-jdk8|-common)?-(\\d[\\w.\\-]*)\\.jar");
+        for (File lib : new ArrayList<>(libraries)) {
+            Matcher m = stdlib.matcher(lib.getName());
+            if (!m.matches()) continue;
+            if (m.group(1) == null && Dependencies.compare(m.group(2), version) > 0) return;
+            libraries.remove(lib);
+        }
+        libraries.addAll(KotlinPlugin.libraries(context));
+    }
+
     /** Adds downloaded libraries; where a bundled androidx one is the same library, the newer stays. */
     private static void add_dependencies(List<File> libraries, List<Dependencies.Artifact> found, Logger log) {
         Pattern bundled = Pattern.compile("(.+?)-(\\d[\\w.\\-]*)\\.(aar|jar)");
@@ -260,6 +280,21 @@ public final class Builder {
         }
         List<String> declared = ProjectConfig.dependencies(project_dir);
         add_dependencies(c.libraries, resolve(context, project_dir, declared, log, cancel), log);
+        if (has_kotlin(project_dir)) {
+            c.kotlin = KotlinPlugin.compiler(context);
+            add_stdlib(context, c.libraries, c.kotlin.version);
+        }
+        List<String> processors = new ArrayList<>();
+        for (String entry : ProjectConfig.load(project_dir).list("annotationProcessors")) {
+            if (!entry.endsWith(".jar")) processors.add(entry);
+        }
+        if (!processors.isEmpty()) {
+            File lock = new File(lock_file(context, project_dir).getParentFile(), "processors.lock");
+            for (Dependencies.Artifact a : new Dependencies(new File(context.getFilesDir(), "maven"), log, cancel)
+                    .resolve(processors, lock)) {
+                if (a.file.getName().endsWith(".jar")) c.processors.add(a.file);
+            }
+        }
         c.signing_key = key;
         c.signing_cert = cert;
         // Defaults only: config.json and the manifest's <uses-sdk> come first (see Pipeline).

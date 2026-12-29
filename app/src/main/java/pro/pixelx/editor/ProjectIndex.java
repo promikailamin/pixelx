@@ -25,6 +25,9 @@ final class ProjectIndex {
     private volatile List<Sym> project = new ArrayList<>();
     private volatile Map<String, String> parents = new HashMap<>();
     private volatile boolean androidx;
+    private volatile File folder;
+    private Map<String, TreeSet<String>> resources;
+    private long resourcesRead;
 
     /** All files the editor can open; only the .java ones are indexed. */
     static List<File> sourceFiles(File dir) {
@@ -47,7 +50,9 @@ final class ProjectIndex {
     /** Scans in the background so typing never waits. */
     void scan(String path) {
         // The work folder is <project>/java; the switch lives in the project's config.json.
-        File folder = new File(path).getParentFile();
+        folder = new File(path).getParentFile();
+        resourcesRead = 0;
+        File folder = this.folder;
         androidx = folder != null && pro.pixelx.project.Projects.usesAndroidx(folder);
         new Thread(() -> {
             List<Sym> all = new ArrayList<>();
@@ -251,6 +256,43 @@ final class ProjectIndex {
         }
     }
 
+    /** Read again after a moment, so a layout or string added elsewhere shows up. */
+    private Map<String, TreeSet<String>> resources() {
+        long now = System.currentTimeMillis();
+        if (resources == null || now - resourcesRead > 3000) {
+            List<File> dirs = new ArrayList<>();
+            try {
+                if (folder != null) dirs = pro.pixelx.pipeline.ProjectConfig.load(folder).files(folder, "resDirs", "res");
+            } catch (IOException e) {                       // config.json is being edited
+                dirs.add(new File(folder, "res"));
+            }
+            resources = ResourceIndex.scan(dirs);
+            resourcesRead = now;
+        }
+        return resources;
+    }
+
+    /** Completion after "R." and "R.layout."; null when the chain is not the project's R. */
+    private List<Sym> resourceNames(Context c, List<String> parts, String prefix) {
+        if (parts.isEmpty() || !parts.get(0).equals("R") || parts.size() > 2 || c.isProjectClass("R")) return null;
+        String imported = c.imports.get("R");
+        if (imported != null && imported.startsWith("android.")) return null;
+        Map<String, TreeSet<String>> all = resources();
+        List<Sym> found = new ArrayList<>();
+        if (parts.size() == 1) {
+            for (String type : all.keySet())
+                if (type.startsWith(prefix) && !type.equals(prefix))
+                    found.add(new Sym('c', type, type, "R", "R." + type, "res", true));
+            return found;                                   // few types: show them all
+        }
+        TreeSet<String> names = all.get(parts.get(1));
+        if (names == null) return found;
+        for (String name : names)
+            if (name.startsWith(prefix) && !name.equals(prefix))
+                found.add(new Sym('v', name, "int", "R." + parts.get(1), "R." + parts.get(1) + "." + name, "res", true));
+        return limit(found);
+    }
+
     /** Suggestions for the text left of the cursor. */
     List<Sym> complete(List<String> lines, int row, String head, String file) {
         List<Sym> found = new ArrayList<>();
@@ -274,6 +316,8 @@ final class ProjectIndex {
             String target = before.trim();
             List<String> parts = chain(target.substring(0, target.length() - 1));
             if (parts.isEmpty()) return found;
+            List<Sym> resources = resourceNames(c, parts, prefix);
+            if (resources != null) return resources;
             boolean[] statics = new boolean[1];
             String type = typeOf(c, parts, statics);
             if (type == null) {                        // a package typed in code, as in com.google.
