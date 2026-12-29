@@ -9,6 +9,7 @@
     <queries>
         <package android:name="pro.pixelx.ndk" />
         <package android:name="pro.pixelx.kotlin" />
+        <package android:name="pro.pixelx.ai" />
     </queries>
 
     <application

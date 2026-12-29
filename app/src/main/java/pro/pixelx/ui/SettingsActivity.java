@@ -29,6 +29,7 @@ public class SettingsActivity extends Activity {
         toggle("Line completion (ghost text)", Settings.GHOST);
         choice("Show ghost text after", Settings.GHOST_DELAY, 250,
                 new int[]{100, 250, 500, 1000}, new String[]{"0.1 s", "0.25 s", "0.5 s", "1 s"});
+        toggle("AI line completion (needs the PixelX AI app)", Settings.AI);
         toggle("Suggestion list", Settings.SUGGESTIONS);
         toggle("Parameter hints", Settings.HINTS);
 

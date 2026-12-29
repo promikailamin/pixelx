@@ -33,6 +33,7 @@ final class ProjectIndex {
     private String corpusWithout;
     private Map<String, TreeSet<String>> resources;
     private long resourcesRead;
+    private java.util.List<java.io.File> resDirs = new java.util.ArrayList<>();
 
     /** All files the editor can open; only the .java ones are indexed. */
     static List<File> sourceFiles(File dir) {
@@ -278,6 +279,12 @@ final class ProjectIndex {
     }
 
     /** Read again after a moment, so a layout or string added elsewhere shows up. */
+    /** For PixelX AI: one line per layout the code uses, "// layout name: Type id=x, ...". */
+    String layoutFacts(String code) {
+        resources();                        // refreshes resDirs
+        return LayoutFacts.of(code, resDirs);
+    }
+
     Map<String, TreeSet<String>> resources() {
         long now = System.currentTimeMillis();
         if (resources == null || now - resourcesRead > 3000) {
@@ -287,6 +294,7 @@ final class ProjectIndex {
             } catch (IOException e) {                       // config.json is being edited
                 dirs.add(new File(folder, "res"));
             }
+            resDirs = new java.util.ArrayList<>(dirs);
             resources = ResourceIndex.scan(dirs);
             resourcesRead = now;
         }
