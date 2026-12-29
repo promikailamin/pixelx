@@ -57,6 +57,11 @@ public final class ProjectConfig {
     }
 
     /** The first config file in the project dir; an empty config when there is none. */
+    /** The keys a config file may have. */
+    public static Set<String> keys() {
+        return java.util.Collections.unmodifiableSet(KEYS);
+    }
+
     public static ProjectConfig load(File project_dir) throws IOException {
         for (String name : new String[]{"config.json", "build.json", "pixelx.json"}) {
             File file = new File(project_dir, name);

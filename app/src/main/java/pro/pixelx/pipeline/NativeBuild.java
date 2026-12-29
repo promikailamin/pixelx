@@ -80,7 +80,7 @@ public final class NativeBuild {
         String c_standard, cpp_standard, name;
         List<String> abis;
 
-        static Options of(ProjectConfig config) {
+        public static Options of(ProjectConfig config) {
             Options o = new Options();
             o.c_flags = config.list("cFlags");
             o.cpp_flags = config.list("cppFlags");
@@ -133,6 +133,41 @@ public final class NativeBuild {
             if (cmake) cmake(tools, abi, jni, into, new File(work, abi.name), options, log, cancel);
             else clang(tools, abi, jni, into, options, log, cancel);
         }
+    }
+
+    /** Compiler and static analyzer messages for one file, without building anything. */
+    public static List<String> check(Toolchain tools, File source, File temp, List<File> includes,
+                                     Options options, CancelToken cancel) throws Exception {
+        String name = source.getName();
+        boolean c = name.endsWith(".c");
+        boolean header = name.endsWith(".h") || name.endsWith(".hpp");
+        List<String> command = new ArrayList<>();
+        command.add(new File(tools.bin, c ? "clang" : "clang++").getPath());
+        command.add("--target=" + ABIS[0].target);
+        command.add("--sysroot=" + new File(tools.root, "sysroot"));
+        command.add("-resource-dir");
+        command.add(resource_dir(tools.root).getPath());
+        String standard = c ? (options.c_standard == null ? "c17" : "c" + number(options.c_standard))
+                : (options.cpp_standard == null ? "c++17" : "c++" + number(options.cpp_standard));
+        command.addAll(Arrays.asList("-std=" + standard, "-Wall", "-Wextra", "-Wno-unused-parameter",
+                "-fno-color-diagnostics", "-fno-caret-diagnostics"));
+        for (File dir : includes) command.addAll(Arrays.asList("-I", dir.getPath()));
+        command.addAll(c ? options.c_flags : options.cpp_flags);
+        if (header) command.addAll(Arrays.asList("-x", "c++-header"));
+        List<String> out = new ArrayList<>();
+        List<String> syntax = new ArrayList<>(command);
+        syntax.addAll(Arrays.asList("-fsyntax-only", source.getPath()));
+        List<String> deep = new ArrayList<>(command);
+        deep.addAll(Arrays.asList("--analyze", "-Xclang", "-analyzer-output=text",
+                "-o", new File(temp, "analysis.out").getPath(), source.getPath()));
+        for (List<String> pass : Arrays.asList(syntax, deep)) {
+            try {
+                run(tools, temp, out::add, cancel, pass);
+            } catch (BuildException e) {
+                // a file with errors: the messages are what we came for
+            }
+        }
+        return out;
     }
 
     private static void clang(Toolchain tools, Abi abi, File jni, File into, Options options,

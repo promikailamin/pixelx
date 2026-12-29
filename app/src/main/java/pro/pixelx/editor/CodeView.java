@@ -37,6 +37,8 @@ public class CodeView extends View {
     private final android.graphics.RectF popup = new android.graphics.RectF();
     private boolean onPopup;
     private int[] pair;            // {openRow, openCol, closeRow, closeCol}
+    /** Marked lines (from 0): true for an error, false for a warning. */
+    private final android.util.SparseBooleanArray marks = new android.util.SparseBooleanArray();
     private boolean dragging, moved, sel, picking;
     private int sr, sc;            // selection anchor; (row, col) is the other end
     private long lastTap;
@@ -144,6 +146,12 @@ public class CodeView extends View {
                 g.drawRect(gw - sx + a, i * lh - sy, gw - sx + b, (i + 1) * lh - sy, p);
             }
         }
+        for (int i = first; i <= last; i++) {
+            int m = marks.indexOfKey(i);
+            if (m < 0) continue;
+            p.setColor(marks.valueAt(m) ? 0x40FF5555 : 0x28FFC107);
+            g.drawRect(0, i * lh - sy, getWidth(), (i + 1) * lh - sy, p);
+        }
         g.save();
         g.clipRect(gw, 0, getWidth(), getHeight());
         if (pair != null) { mark(g, pair[0], pair[1], gw, lh); mark(g, pair[2], pair[3], gw, lh); }
@@ -165,6 +173,7 @@ public class CodeView extends View {
                 p.setColor(c[a]);
                 g.drawText(s, a, b, left + x[a], y + base, p);
             }
+            if (marks.indexOfKey(i) >= 0) underline(g, s, x, left, y + lh - 2 * dp, marks.get(i));
             if (i == row && !(dragging && moved && !picking) && !hasSel()) {
                 p.setColor(Theme.CURSOR);
                 g.drawRect(left + x[col], y + 2, left + x[col] + 2 * dp, y + lh - 2, p);
@@ -201,10 +210,44 @@ public class CodeView extends View {
         p.setColor(Theme.GUTTER_BG);
         g.drawRect(0, 0, gw - cw / 2, getHeight(), p);
         for (int i = first; i <= last; i++) {
-            p.setColor(i == row ? Theme.GUTTER_ACTIVE : Theme.GUTTER);
+            p.setColor(marks.indexOfKey(i) >= 0 ? (marks.get(i) ? 0xFFFF6B6B : 0xFFFFC107)
+                    : i == row ? Theme.GUTTER_ACTIVE : Theme.GUTTER);
             String num = String.valueOf(i + 1);
             g.drawText(num, gw - cw - p.measureText(num), i * lh - sy + base, p);
         }
+    }
+
+    /** A wavy line under the text of a marked line. */
+    private void underline(Canvas g, String s, float[] x, float left, float y, boolean error) {
+        int from = 0;
+        while (from < s.length() && Character.isWhitespace(s.charAt(from))) from++;
+        float a = left + x[from], z = left + Math.max(x[s.length()], x[from] + p.measureText("MM"));
+        p.setColor(error ? 0xFFFF6B6B : 0xFFFFC107);
+        p.setStrokeWidth(1.2f * dp);
+        float step = 3 * dp, rise = 2 * dp;
+        for (float at = a; at < z; at += step, rise = -rise) g.drawLine(at, y - rise / 2, at + step, y + rise / 2, p);
+    }
+
+    /** @param found line numbers from 0 and whether each is an error */
+    public void setMarks(android.util.SparseBooleanArray found) {
+        marks.clear();
+        for (int i = 0; i < found.size(); i++) marks.put(found.keyAt(i), found.valueAt(i));
+        invalidate();
+    }
+
+    public int line() { return row; }
+
+    /** Puts the cursor on a line (from 0) and scrolls to it, also before the first layout. */
+    public void goTo(int line, int column) {
+        if (getWidth() == 0) { post(() -> goTo(line, column)); return; }
+        row = Math.max(0, Math.min(lines.size() - 1, line));
+        col = Math.max(0, Math.min(lines.get(row).length(), column));
+        sel = false;
+        composing = 0;
+        analyze();
+        sy = Math.max(0, row * lh() - getHeight() / 3f);
+        reveal();
+        notifyChanged();
     }
 
     @Override public void computeScroll() {

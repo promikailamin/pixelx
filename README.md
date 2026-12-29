@@ -152,3 +152,10 @@ each other's cached resources, linked manifest, or dex.
 
 `.kt` files in `java/` or `kotlin/` are compiled by the separate **PixelX Kotlin** app, built from
 `kotlin-plugin/`. Install its APK next to PixelX. Compose is not supported yet.
+
+## Problems in the editor
+
+While you type, PixelX marks errors and warnings before any build: Java (compiler errors, null use,
+unclosed resources, unused code and common mistakes), C/C++ (clang and its static analyzer, needs
+PixelX NDK), XML, JSON and, with a few simple rules only, Kotlin. The editor menu can check the whole
+project. These are rules, not an AI model.
