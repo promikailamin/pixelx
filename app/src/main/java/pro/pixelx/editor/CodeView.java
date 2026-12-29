@@ -12,6 +12,7 @@ import android.widget.OverScroller;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import pro.pixelx.Settings;
+import pro.pixelx.AiPlugin;
 import pro.pixelx.complete.LineCompleter;
 
 /** Custom editor view: two-axis panning, pinch zoom, fixed gutter, no wrapping. */
@@ -39,6 +40,7 @@ public class CodeView extends View {
     private final android.graphics.RectF popup = new android.graphics.RectF();
     /** The guessed line: its whole text as it would be, and the line it belongs to. */
     private String ghostLine;
+    private String ghostMore = "";  // further lines of the guess, each starting with '\n'
     private int ghostRow;
     private boolean onGhost;
     private final android.graphics.RectF ghostArea = new android.graphics.RectF();
@@ -375,6 +377,7 @@ public class CodeView extends View {
         // A guess stays while what is typed still agrees with it; otherwise a new one is made
         // after a pause.
         removeCallbacks(guess);
+        AiPlugin.stop();                    // an answer for the old text is no use
         if (ghost() == null) {
             ghostLine = null;
             postDelayed(guess, settings.ghostDelay());
@@ -493,6 +496,7 @@ public class CodeView extends View {
 
     private void guess() {
         ghostLine = null;
+        ghostMore = "";
         if (!settings.ghost() || lang != Highlighter.JAVA || file == null || !file.endsWith(".java")
                 || hasSel() || !closersOnly(lines.get(row).substring(col))
                 || ConnectorEngine.at(lines, row, col, lang).inText()) return;
@@ -503,10 +507,54 @@ public class CodeView extends View {
                 ghostLine = head + added;
                 ghostRow = row;
             }
+            // The model can add to what the rules found, or find something where they have nothing.
+            if (settings.ai()) askModel(head, added);
         } catch (RuntimeException e) {          // a guess is never worth a crash
             android.util.Log.e("PixelX", "Could not complete the line", e);
         }
         invalidate();
+    }
+
+    private void askModel(String head, String byRules) {
+        boolean blank = head.trim().isEmpty() && (row == 0 || lines.get(row - 1).trim().isEmpty());
+        if (blank || !AiPlugin.installed(getContext())) return;
+        int at = row;
+        StringBuilder prefix = new StringBuilder();
+        for (int i = 0; i < at; i++) prefix.append(lines.get(i)).append('\n');
+        prefix.append(head);
+        String facts = index.layoutFacts(getText());
+        AiPlugin.complete(getContext(), facts, prefix.toString(), added -> {
+            // typing or moving since then means the answer is for another place
+            if (row != at || at >= lines.size() || col != head.length() || hasSel()
+                    || !lines.get(at).startsWith(head) || !closersOnly(lines.get(at).substring(col))) return;
+            // a guess of the rules that is already shown only gets longer, it does not change
+            if (byRules != null && !added.startsWith(byRules)) return;
+            int cut = added.indexOf('\n');
+            ghostLine = head + (cut < 0 ? added : added.substring(0, cut));
+            ghostMore = cut < 0 ? "" : newLines(added.substring(cut), at);
+            ghostRow = at;
+            if (!ghostMore.isEmpty()) items.clear();     // the list would cover the guess
+            invalidate();
+        });
+    }
+
+    /** Stops the guess before a line the file already has next, and indents it like the file. */
+    private String newLines(String more, int at) {
+        String next = "";
+        for (int i = at + 1; i < lines.size() && next.trim().isEmpty(); i++) next = lines.get(i);
+        boolean tabs = ident.unit().equals("\t");
+        StringBuilder out = new StringBuilder();
+        String[] parts = more.substring(1).split("\n");
+        for (String part : parts) {
+            if (tabs) {
+                int n = 0;
+                while (part.startsWith("    ", n * 4)) n++;
+                part = "\t\t\t\t\t\t\t\t\t\t\t\t".substring(0, Math.min(n, 12)) + part.substring(n * 4);
+            }
+            if (part.replaceAll("\\s+$", "").equals(next.replaceAll("\\s+$", ""))) break;
+            out.append('\n').append(part);
+        }
+        return out.toString();
     }
 
     /** What may follow the cursor: brackets that were closed automatically. */
@@ -519,9 +567,9 @@ public class CodeView extends View {
     private String ghost() {
         if (ghostLine == null || ghostRow != row || row >= lines.size() || hasSel()) return null;
         String s = lines.get(row);
-        if (col > s.length() || col >= ghostLine.length() || !ghostLine.startsWith(s.substring(0, col))
-                || !closersOnly(s.substring(col))) return null;
-        return ghostLine.substring(col);
+        if (col > s.length() || col > ghostLine.length() || col == ghostLine.length() && ghostMore.isEmpty()
+                || !ghostLine.startsWith(s.substring(0, col)) || !closersOnly(s.substring(col))) return null;
+        return ghostLine.substring(col) + ghostMore;
     }
 
     private void acceptGhost(String added) {
@@ -588,7 +636,9 @@ public class CodeView extends View {
         ghostArea.setEmpty();
         if (added != null) {
             String rest = lines.get(row).substring(col);
-            String shown = rest.isEmpty() || added.contains(rest.trim()) ? added : added + rest;
+            int cut = added.indexOf('\n');
+            String first = cut < 0 ? added : added.substring(0, cut);
+            String shown = rest.isEmpty() || added.contains(rest.trim()) ? first : first + rest;
             float end = cx + p.measureText(shown);
             if (!rest.isEmpty()) {          // hide the closers the guess is drawn over
                 p.setColor(Theme.LINE);
@@ -597,6 +647,18 @@ public class CodeView extends View {
             p.setColor(Theme.GHOST);
             g.drawText(shown, cx + 3 * dp, y + base, p);
             ghostArea.set(cx + 14 * dp, y, Math.max(end, cx + 60 * dp), y + lh);
+            if (cut >= 0) {                 // further lines, drawn over the code below
+                String[] more = added.substring(cut + 1).split("\n");
+                float bottom = y + lh * (more.length + 1), wide = 0;
+                for (String line : more) wide = Math.max(wide, p.measureText(line.replace("\t", "    ")));
+                p.setColor(Theme.LINE);
+                g.drawRect(gw, y + lh, getWidth(), bottom, p);
+                p.setColor(Theme.GHOST);
+                for (int i = 0; i < more.length; i++) {
+                    g.drawText(more[i].replace("\t", "    "), gw - sx, y + lh * (i + 1) + base, p);
+                }
+                ghostArea.union(gw - sx, y + lh, gw - sx + wide, bottom);
+            }
         } else if (settings.ghost() && !items.isEmpty() && col == lines.get(row).length()) {
             p.setColor(Theme.GHOST);
             g.drawText(items.get(0).name.substring(prefix().length()), cx + 3 * dp, y + base, p);
