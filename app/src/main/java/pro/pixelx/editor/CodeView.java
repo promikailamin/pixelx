@@ -12,6 +12,7 @@ import android.widget.OverScroller;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import pro.pixelx.Settings;
+import pro.pixelx.AiPlugin;
 import pro.pixelx.complete.LineCompleter;
 
 /** Custom editor view: two-axis panning, pinch zoom, fixed gutter, no wrapping. */
@@ -375,6 +376,7 @@ public class CodeView extends View {
         // A guess stays while what is typed still agrees with it; otherwise a new one is made
         // after a pause.
         removeCallbacks(guess);
+        AiPlugin.stop();                    // an answer for the old text is no use
         if (ghost() == null) {
             ghostLine = null;
             postDelayed(guess, settings.ghostDelay());
@@ -502,11 +504,30 @@ public class CodeView extends View {
             if (added != null) {
                 ghostLine = head + added;
                 ghostRow = row;
+            } else if (settings.ai()) {     // the rules have nothing: ask the model
+                askModel(head);
             }
         } catch (RuntimeException e) {          // a guess is never worth a crash
             android.util.Log.e("PixelX", "Could not complete the line", e);
         }
         invalidate();
+    }
+
+    private void askModel(String head) {
+        if (head.trim().isEmpty() || !AiPlugin.installed(getContext())) return;
+        int at = row;
+        StringBuilder prefix = new StringBuilder();
+        for (int i = 0; i < at; i++) prefix.append(lines.get(i)).append('\n');
+        prefix.append(head);
+        String facts = index.layoutFacts(getText());
+        AiPlugin.complete(getContext(), facts, prefix.toString(), added -> {
+            // typing or moving since then means the answer is for another place
+            if (row != at || at >= lines.size() || col != head.length() || hasSel()
+                    || !lines.get(at).startsWith(head) || !closersOnly(lines.get(at).substring(col))) return;
+            ghostLine = head + added;
+            ghostRow = at;
+            invalidate();
+        });
     }
 
     /** What may follow the cursor: brackets that were closed automatically. */
