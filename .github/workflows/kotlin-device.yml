@@ -2,8 +2,6 @@ name: Kotlin plugin on a device
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ kotlin-device ]
   pull_request:
     paths: [ "kotlin-plugin/**", "tools/test/kotlin/**", ".github/workflows/kotlin-device.yml" ]
 
