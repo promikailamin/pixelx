@@ -15,7 +15,7 @@ CP=$D/android.jar
 for jar in "$work"/stdlib/*.jar; do CP=$CP:$D/stdlib/$(basename "$jar"); done
 adb shell "cd $D && CLASSPATH=$D/plugin.apk app_process -Xmx1024m -Xss16m -Djava.io.tmpdir=$D/tmp \
     -Didea.home.path=$D/home /system/bin org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-    -no-jdk -no-stdlib -no-reflect -Xuse-fast-jar-file-system=false -jvm-target 17 \
+    -kotlin-home $D/home -no-jdk -no-stdlib -no-reflect -Xuse-fast-jar-file-system=false -jvm-target 17 \
     -d $D/out -classpath $CP $D/src; echo EXIT \$?" 2>&1 | tee "$work/log"
 adb shell "ls -R $D/out"
 adb logcat -d -t 300 AndroidRuntime:E art:E '*:F' | tail -40

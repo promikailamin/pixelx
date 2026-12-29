@@ -32,6 +32,9 @@ public final class KotlinCompiler {
     void compile(List<File> source_dirs, List<File> classpath, File classes_out, String java_version,
                  List<String> extra_args, Logger log) throws BuildException {
         List<String> args = new ArrayList<>();
+        // Without it the compiler looks for its own jar file, which does not exist inside an APK.
+        args.add("-kotlin-home");
+        args.add(System.getProperty("idea.home.path"));
         args.add("-no-jdk");                        // android.jar has the java.* classes
         args.add("-no-stdlib");                     // it is on the classpath below
         args.add("-no-reflect");
