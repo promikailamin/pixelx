@@ -1,0 +1,95 @@
+package pro.pixelx.ui;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.os.Bundle;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import pro.pixelx.R;
+import pro.pixelx.Settings;
+
+/** Every choice the app has, in one list. */
+public class SettingsActivity extends Activity {
+    private Ui ui;
+    private Settings settings;
+    private LinearLayout list;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        setContentView(R.layout.activity_settings);
+        ui = new Ui(this);
+        settings = new Settings(this);
+        list = findViewById(R.id.list);
+        findViewById(R.id.close).setOnClickListener(v -> finish());
+
+        header("Code completion");
+        toggle("Line completion (ghost text)", Settings.GHOST);
+        choice("Show ghost text after", Settings.GHOST_DELAY, 250,
+                new int[]{100, 250, 500, 1000}, new String[]{"0.1 s", "0.25 s", "0.5 s", "1 s"});
+        toggle("Suggestion list", Settings.SUGGESTIONS);
+        toggle("Parameter hints", Settings.HINTS);
+
+        header("Editor");
+        toggle("Close brackets and quotes", Settings.AUTO_CLOSE);
+        toggle("Symbol bar", Settings.SYMBOL_BAR);
+        choice("Text size", Settings.TEXT_SIZE, 14,
+                new int[]{12, 14, 17, 20}, new String[]{"Small", "Normal", "Large", "Extra large"});
+        choice("Files kept in tabs", Settings.TABS, 10,
+                new int[]{5, 10, 20}, new String[]{"5", "10", "20"});
+
+        header("Problems");
+        toggle("Check while typing", Settings.LIVE_CHECK);
+        choice("Check after a pause of", Settings.CHECK_DELAY, 900,
+                new int[]{500, 900, 2000}, new String[]{"0.5 s", "0.9 s", "2 s"});
+        toggle("Show warnings", Settings.WARNINGS);
+        toggle("Deep C/C++ analysis", Settings.DEEP_CHECK);
+
+        header("General");
+        toggle("Vibration", Settings.VIBRATION);
+    }
+
+    private void header(String text) {
+        TextView view = (TextView) getLayoutInflater().inflate(R.layout.item_setting_header, list, false);
+        view.setText(text);
+        list.addView(view);
+    }
+
+    private void toggle(String title, String key) {
+        Switch view = (Switch) getLayoutInflater().inflate(R.layout.item_library_switch, list, false);
+        view.setText(title);
+        view.setChecked(settings.on(key));
+        view.setOnCheckedChangeListener((v, on) -> settings.set(key, on));
+        list.addView(view);
+    }
+
+    private void choice(String title, String key, int fallback, int[] values, String[] names) {
+        TextView view = (TextView) getLayoutInflater().inflate(R.layout.item_setting_choice, list, false);
+        Runnable show = () -> {
+            int now = settings.number(key, fallback);
+            String name = String.valueOf(now);
+            for (int i = 0; i < values.length; i++) if (values[i] == now) name = names[i];
+            view.setText(title + ":  " + name);
+        };
+        show.run();
+        view.setOnClickListener(v -> {
+            Dialog[] dialog = new Dialog[1];
+            LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
+            for (int i = 0; i < values.length; i++) {
+                int value = values[i];
+                TextView item = (TextView) getLayoutInflater().inflate(R.layout.item_menu, box, false);
+                item.setText(names[i]);
+                item.setOnClickListener(x -> {
+                    settings.set(key, value);
+                    show.run();
+                    dialog[0].dismiss();
+                });
+                box.addView(item);
+            }
+            dialog[0] = ui.sheet(title, box);
+        });
+        list.addView(view);
+    }
+}

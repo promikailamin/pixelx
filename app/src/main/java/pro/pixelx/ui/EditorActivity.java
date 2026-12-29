@@ -3,7 +3,12 @@ package pro.pixelx.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.SparseBooleanArray;
+import android.widget.ScrollView;
 import android.util.Log;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -20,27 +25,35 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import codeformatter.CodeFormatter;
 import pro.pixelx.Builder;
+import pro.pixelx.ProjectCheck;
+import pro.pixelx.Settings;
+import pro.pixelx.analysis.Analyzer;
+import pro.pixelx.analysis.Problem;
 import pro.pixelx.R;
 import pro.pixelx.editor.AndroidIndex;
 import pro.pixelx.editor.CodeView;
 
 /** The code editor for one file of a project. */
 public final class EditorActivity extends Activity {
-    public static final String EXTRA_PROJECT = "project", EXTRA_FILE = "file";
+    public static final String EXTRA_PROJECT = "project", EXTRA_FILE = "file", EXTRA_LINE = "line";
     private static final long MAX_FILE = 1_000_000;
     private static final String[] SYMBOLS = {"/", "+", "-", "*", "=", "<", ">", "{", "}", "(", ")", ";",
             ".", "\"", "[", "]", "!", "&", "|", ":", "@"};
-    private static final int MAX_TABS = 10;
-
+    
     /** An open file. Each keeps its own view, so cursor and undo survive tab switches. */
     private static final class Tab {
         CodeView view;
         String eol;
         long stamp;
         boolean shownModified;
+        /** The text the problems were found in; null before the first check. */
+        String checked;
+        List<Problem> problems = new ArrayList<>();
     }
 
     /** The recently used files of this project, shown as tabs. Remembered between launches. */
@@ -51,7 +64,12 @@ public final class EditorActivity extends Activity {
     private Ui ui;
     private File project, file;
     private Tab tab;
-    private TextView name, position;
+    private TextView name, position, problems, message;
+    private Settings settings;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    /** Checks run one at a time, away from the screen. */
+    private final ExecutorService checker = Executors.newSingleThreadExecutor();
+    private final Runnable check = this::check;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -69,7 +87,10 @@ public final class EditorActivity extends Activity {
         name = findViewById(R.id.name);
         position = findViewById(R.id.position);
         host = findViewById(R.id.host);
+        settings = new Settings(this);
         tabBar = findViewById(R.id.tabs);
+        problems = findViewById(R.id.problems);
+        message = findViewById(R.id.message);
         for (String line : prefs().getString(project.getPath(), "").split("\n")) {
             if (!line.isEmpty() && new File(line).isFile()) recent.add(new File(line));
         }
@@ -77,6 +98,9 @@ public final class EditorActivity extends Activity {
             finish();
             return;
         }
+        int line = getIntent().getIntExtra(EXTRA_LINE, 0);
+        if (line > 0 && state == null) tab.view.goTo(line - 1, 0);
+        click(R.id.problems, () -> list(file.getName(), tab.problems));
 
         click(R.id.close, this::finish);
         click(R.id.undo, () -> tab.view.undo());
@@ -165,6 +189,10 @@ public final class EditorActivity extends Activity {
                     showTabs();
                 }
                 showPosition();
+                showMessage();
+                // wait for a pause in typing
+                main.removeCallbacks(check);
+                main.postDelayed(check, settings.checkDelay());
             };
         } else if (!found.view.modified && next.lastModified() != found.stamp) {
             load(found, next);
@@ -173,14 +201,140 @@ public final class EditorActivity extends Activity {
         tab = found;
         if (!recent.contains(next)) {
             recent.add(next);
-            while (recent.size() > MAX_TABS) loaded.remove(recent.remove(0));
+            while (recent.size() > settings.tabs()) loaded.remove(recent.remove(0));
         }
         remember();
         host.removeAllViews();
         host.addView(tab.view);
         showTabs();
         showPosition();
+        showProblems();
+        main.removeCallbacks(check);
+        main.post(check);
         return true;
+    }
+
+    private void check() {
+        Tab on = tab;
+        File of = file;
+        if (on == null || of == null || !settings.liveCheck() || !Analyzer.handles(of)) return;
+        String text = on.view.getText();
+        if (text.equals(on.checked)) return;
+        checker.execute(() -> {
+            List<Problem> found;
+            try {
+                found = ProjectCheck.check(getApplicationContext(), project, of, text);
+            } catch (Throwable e) {
+                Log.e("PixelX", "Could not check " + of, e);
+                return;
+            }
+            main.post(() -> {
+                if (!on.view.getText().equals(text)) return;       // already out of date
+                on.checked = text;
+                on.problems = found;
+                SparseBooleanArray marks = new SparseBooleanArray();
+                for (Problem p : found) marks.put(p.line - 1, p.error || marks.get(p.line - 1));
+                on.view.setMarks(marks);
+                if (on == tab) showProblems();
+            });
+        });
+    }
+
+    private static String count(List<Problem> list) {
+        int errors = 0;
+        for (Problem p : list) if (p.error) errors++;
+        int warnings = list.size() - errors;
+        return (errors > 0 ? errors + " ✕" : "") + (errors > 0 && warnings > 0 ? "  " : "")
+                + (warnings > 0 ? warnings + " ⚠" : "");
+    }
+
+    private void showProblems() {
+        List<Problem> list = tab.problems;
+        problems.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
+        problems.setText(count(list));
+        boolean error = false;
+        for (Problem p : list) error |= p.error;
+        problems.setTextColor(error ? 0xFFFF6B6B : 0xFFFFC107);
+        showMessage();
+    }
+
+    /** What is wrong with the line the cursor is on. */
+    private void showMessage() {
+        StringBuilder out = new StringBuilder();
+        boolean error = false;
+        for (Problem p : tab.problems) {
+            if (p.line - 1 != tab.view.line()) continue;
+            out.append(out.length() > 0 ? "\n" : "").append(p.message);
+            error |= p.error;
+        }
+        message.setVisibility(out.length() == 0 ? View.GONE : View.VISIBLE);
+        message.setText(out);
+        message.setTextColor(error ? 0xFFFF6B6B : 0xFFFFC107);
+    }
+
+    private void list(String title, List<Problem> found) {
+        Dialog[] d = new Dialog[1];
+        LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
+        for (Problem p : found) {
+            menuItem(box, d, (p.error ? "✕ " : "⚠ ") + p.line + ": " + p.message,
+                    () -> tab.view.goTo(p.line - 1, Math.max(0, p.column - 1)));
+        }
+        d[0] = ui.sheet(title, scrolled(box));
+    }
+
+    private ScrollView scrolled(View content) {
+        ScrollView out = new ScrollView(this) {
+            @Override
+            protected void onMeasure(int width, int height) {
+                int limit = getResources().getDisplayMetrics().heightPixels * 2 / 3;
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+            }
+        };
+        out.addView(content);
+        return out;
+    }
+
+    /** Every file of the project; a tap on a finding opens it there. */
+    private void checkProject() {
+        if (!save()) return;
+        Ui.toast(this, "Checking the project ...");
+        checker.execute(() -> {
+            Map<File, List<Problem>> found;
+            try {
+                found = ProjectCheck.check_all(getApplicationContext(), project);
+            } catch (Throwable e) {
+                Log.e("PixelX", "Could not check the project", e);
+                main.post(() -> Ui.toast(this, "Check failed: " + e.getMessage()));
+                return;
+            }
+            main.post(() -> {
+                if (isFinishing()) return;
+                if (found.isEmpty()) {
+                    Ui.toast(this, "No problems found");
+                    return;
+                }
+                Dialog[] d = new Dialog[1];
+                LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
+                int shown = 0;
+                for (Map.Entry<File, List<Problem>> e : found.entrySet()) {
+                    for (Problem p : e.getValue()) {
+                        if (++shown > 200) break;
+                        menuItem(box, d, (p.error ? "✕ " : "⚠ ") + e.getKey().getName() + ":" + p.line
+                                + "  " + p.message, () -> {
+                            if (save() && open(e.getKey())) tab.view.goTo(p.line - 1, 0);
+                        });
+                    }
+                }
+                d[0] = ui.sheet("Problems", scrolled(box));
+            });
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        main.removeCallbacks(check);
+        checker.shutdown();
+        super.onDestroy();
     }
 
     private void showTabs() {
@@ -278,6 +432,8 @@ public final class EditorActivity extends Activity {
         menuItem(box, d, "Build APK", () -> {
             if (save()) BuildDialog.build(this, project);
         });
+        menuItem(box, d, "Check project for problems", this::checkProject);
+        menuItem(box, d, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class)));
         menuItem(box, d, "Select all", () -> tab.view.selectAll());
         menuItem(box, d, "Copy", () -> tab.view.copy());
         menuItem(box, d, "Cut", () -> tab.view.cut());
@@ -296,6 +452,23 @@ public final class EditorActivity extends Activity {
         super.onResume();
         // picks up changes made by another app while this one was away
         if (file != null && !tab.view.modified && file.isFile() && file.lastModified() != tab.stamp) load(tab, file);
+        if (tab != null) apply_settings();
+    }
+
+    /** Settings may have changed while another screen was in front. */
+    private void apply_settings() {
+        ((View) findViewById(R.id.symbols).getParent()).setVisibility(settings.symbolBar() ? View.VISIBLE : View.GONE);
+        for (Tab t : loaded.values()) {
+            t.view.applySettings();
+            t.checked = null;
+            if (!settings.liveCheck()) {
+                t.problems = new ArrayList<>();
+                t.view.setMarks(new SparseBooleanArray());
+            }
+        }
+        showProblems();
+        main.removeCallbacks(check);
+        main.post(check);
     }
 
     @Override

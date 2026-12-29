@@ -100,6 +100,12 @@ jobs:
           javac -d "$RUNNER_TEMP/check" $P/Dependencies.java $P/FilesUtils.java $P/Logger.java $P/CancelToken.java $P/BuildException.java tools/test/DependenciesCheck.java
           java -cp "$RUNNER_TEMP/check" DependenciesCheck "$RUNNER_TEMP/maven"
 
+      - name: Test line completion
+        run: |
+          mkdir -p "$RUNNER_TEMP/complete"
+          javac -d "$RUNNER_TEMP/complete" app/src/main/java/pro/pixelx/complete/*.java tools/test/CompletionCheck.java
+          java -cp "$RUNNER_TEMP/complete" CompletionCheck app/src/main/java
+
       # A debug-signed APK is never uploaded.
       - name: Check the signing key was used
         run: |

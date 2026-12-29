@@ -4,6 +4,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.*;
+import pro.pixelx.complete.Corpus;
 
 /** Lightweight regex indexer for the .java files of a work directory. Not a compiler. */
 final class ProjectIndex {
@@ -26,6 +27,10 @@ final class ProjectIndex {
     private volatile Map<String, String> parents = new HashMap<>();
     private volatile boolean androidx;
     private volatile File folder;
+    private volatile Map<String, List<String>> texts = new HashMap<>();
+    private Corpus corpus;
+    private Object corpusOf;
+    private String corpusWithout;
     private Map<String, TreeSet<String>> resources;
     private long resourcesRead;
 
@@ -57,17 +62,33 @@ final class ProjectIndex {
         new Thread(() -> {
             List<Sym> all = new ArrayList<>();
             Map<String, String> up = new HashMap<>();
+            Map<String, List<String>> read = new HashMap<>();
             for (File f : sourceFiles(new File(path))) {
                 if (!f.getName().endsWith(".java")) continue;
                 try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
                     List<String> lines = new ArrayList<>();
                     for (String s; (s = in.readLine()) != null; ) lines.add(s);
                     parse(lines, f.getAbsolutePath(), all, up);
+                    read.put(f.getAbsolutePath(), lines);
                 } catch (IOException ignored) { }    // unreadable file: leave it out
             }
             parents = up;
+            texts = read;
             project = all;
         }).start();
+    }
+
+    /** The other files' lines, for line completion; built again only when they change. */
+    Corpus corpus(String without) {
+        Map<String, List<String>> all = texts;
+        if (corpus == null || corpusOf != all || !java.util.Objects.equals(corpusWithout, without)) {
+            corpus = new Corpus();
+            for (Map.Entry<String, List<String>> e : all.entrySet())
+                if (!e.getKey().equals(without)) corpus.add(e.getValue());
+            corpusOf = all;
+            corpusWithout = without;
+        }
+        return corpus;
     }
 
     static void parse(List<String> lines, String file, List<Sym> out, Map<String, String> up) {
@@ -257,7 +278,7 @@ final class ProjectIndex {
     }
 
     /** Read again after a moment, so a layout or string added elsewhere shows up. */
-    private Map<String, TreeSet<String>> resources() {
+    Map<String, TreeSet<String>> resources() {
         long now = System.currentTimeMillis();
         if (resources == null || now - resourcesRead > 3000) {
             List<File> dirs = new ArrayList<>();
