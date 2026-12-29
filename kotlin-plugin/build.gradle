@@ -47,6 +47,9 @@ androidComponents {
 // The compiler is made for desktop Java. Classes that Android does not have are renamed to the
 // stand-ins in src/main/java (pro.pixelx.kotlin.shim), and the ones still missing are listed.
 def compilerConfig = configurations.create("compiler") {
+    // These stay ordinary dependencies, so that there is one copy of each.
+    exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib"
+    exclude group: "org.jetbrains", module: "annotations"
     canBeConsumed = false
     canBeResolved = true
     attributes {
@@ -64,7 +67,8 @@ abstract class AdaptCompiler extends DefaultTask {
 
     @TaskAction
     void adapt() {
-        def renamed = ["java/lang/management/": "pro/pixelx/kotlin/shim/management/"]
+        def renamed = ["java/lang/management/": "pro/pixelx/kotlin/shim/management/",
+                       "java/beans/": "pro/pixelx/kotlin/shim/beans/"]
         def remapper = new Remapper() {
             @Override
             String map(String name) {
@@ -189,6 +193,8 @@ android {
 
 dependencies {
     compiler "org.jetbrains.kotlin:kotlin-compiler-embeddable:${kotlinVersion}"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
+    implementation "javax.xml.stream:stax-api:1.0-2"    // Android has no StAX
     implementation files(adaptCompiler.map { fileTree(it.outputDir).matching { include "*.jar" } })
     implementation files("../app/libs/javax.jar")      // Android has no javax.lang.model
     stdlib "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
