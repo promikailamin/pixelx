@@ -14,7 +14,7 @@ class MainActivity : Activity() {
         items += Item("a", 2)
         val view = TextView(this)
         view.text = items.sortedBy { it.count }.joinToString { "${it.name}:${it.count}" }
-        view.setOnClickListener { Helper.greet(view.text.toString()) }
+        view.setOnClickListener { Helper.greet(view.text.length) }
         setContentView(view)
     }
 }
