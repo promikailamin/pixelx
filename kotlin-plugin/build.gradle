@@ -7,7 +7,7 @@ apply plugin: "com.android.application"
 def kotlinVersion = "2.4.21"
 
 // The standard library that apps built on the phone compile against and ship.
-def stdlib = configurations.create("stdlib") {
+def stdlibConfig = configurations.create("stdlib") {
     canBeConsumed = false
     canBeResolved = true
     transitive = false
@@ -28,7 +28,7 @@ abstract class CollectStdlib extends DefaultTask {
 }
 
 def collectStdlib = tasks.register("collectStdlib", CollectStdlib) {
-    libs.from(stdlib)
+    libs.from(stdlibConfig)
 }
 
 androidComponents {
