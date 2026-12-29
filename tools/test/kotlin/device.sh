@@ -21,9 +21,14 @@ run() {     # run <name> <extra compiler arguments>
         -d $D/out -classpath $CP $* $D/src; echo EXIT \$?" 2>&1 | tee "$work/$name.log" | sed "s/^/[$name] /"
 }
 run plain
-run javaroots -Xjava-source-roots=$D/src
-run k1 -language-version 1.9
-run fastjar -Xuse-fast-jar-file-system=true
-run jdkrel -Xjdk-release=17
+# the same with the Java type written out
+adb shell "cp $D/src/Helper.java $D/Helper.orig; sed -i 's/(String text)/(java.lang.String text)/' $D/src/Helper.java"
+run qualified
+adb shell "cp $D/Helper.orig $D/src/Helper.java"
+# android.jar presented as the class library of an old JDK
+adb shell "mkdir -p $D/jdk/jre/lib && cp $D/android.jar $D/jdk/jre/lib/rt.jar && echo 'JAVA_VERSION=\"1.8.0\"' > $D/jdk/release"
+adb shell "cd $D && CLASSPATH=$D/plugin.apk app_process -Xmx1024m -Xss16m -Djava.io.tmpdir=$D/tmp -Didea.home.path=$D/home \
+    /system/bin org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -kotlin-home $D/home -jdk-home $D/jdk -no-stdlib -no-reflect \
+    -Xuse-fast-jar-file-system=false -jvm-target 17 -d $D/out -classpath $CP $D/src; echo EXIT \$?" 2>&1 | sed "s/^/[jdkhome] /"
 adb logcat -d -t 100 AndroidRuntime:E '*:F' | tail -20
 grep -q '^EXIT 0' "$work/plain.log"
