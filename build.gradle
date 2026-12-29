@@ -6,5 +6,6 @@ buildscript {
     dependencies {
         // Same AGP version as the original AndroidX project.
         classpath 'com.android.tools.build:gradle:9.4.1'
+        classpath 'org.ow2.asm:asm-commons:9.8'            // kotlin-plugin rewrites the compiler
     }
 }
