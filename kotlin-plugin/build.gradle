@@ -195,6 +195,7 @@ dependencies {
     compiler "org.jetbrains.kotlin:kotlin-compiler-embeddable:${kotlinVersion}"
     implementation "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
     implementation "javax.xml.stream:stax-api:1.0-2"    // Android has no StAX
+    implementation "org.jetbrains.intellij.deps:trove4j:1.0.20200330"  // gnu.trove, used but not bundled
     implementation files(adaptCompiler.map { fileTree(it.outputDir).matching { include "*.jar" } })
     implementation files("../app/libs/javax.jar")      // Android has no javax.lang.model
     stdlib "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
