@@ -137,7 +137,7 @@ public final class NativeBuild {
 
     /** Compiler and static analyzer messages for one file, without building anything. */
     public static List<String> check(Toolchain tools, File source, File temp, List<File> includes,
-                                     Options options, CancelToken cancel) throws Exception {
+                                     Options options, boolean analyze, CancelToken cancel) throws Exception {
         String name = source.getName();
         boolean c = name.endsWith(".c");
         boolean header = name.endsWith(".h") || name.endsWith(".hpp");
@@ -160,7 +160,7 @@ public final class NativeBuild {
         List<String> deep = new ArrayList<>(command);
         deep.addAll(Arrays.asList("--analyze", "-Xclang", "-analyzer-output=text",
                 "-o", new File(temp, "analysis.out").getPath(), source.getPath()));
-        for (List<String> pass : Arrays.asList(syntax, deep)) {
+        for (List<String> pass : analyze ? Arrays.asList(syntax, deep) : Arrays.asList(syntax)) {
             try {
                 run(tools, temp, out::add, cancel, pass);
             } catch (BuildException e) {

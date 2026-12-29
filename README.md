@@ -159,3 +159,10 @@ While you type, PixelX marks errors and warnings before any build: Java (compile
 unclosed resources, unused code and common mistakes), C/C++ (clang and its static analyzer, needs
 PixelX NDK), XML, JSON and, with a few simple rules only, Kotlin. The editor menu can check the whole
 project. These are rules, not an AI model.
+
+## Line completion and settings
+
+Pause while typing a Java line and PixelX shows the rest of it in grey. Accept it with Tab, the
+indent key on the symbol bar, or by tapping the grey text. It is not a language model: it uses rules,
+lines already in the project and resource names. Turn it off, or change the delay and other editor
+options, in **Settings** (home screen or editor menu). Test: `tools/test/CompletionCheck.java`.

@@ -11,6 +11,8 @@ import android.view.inputmethod.*;
 import android.widget.OverScroller;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import pro.pixelx.Settings;
+import pro.pixelx.complete.LineCompleter;
 
 /** Custom editor view: two-axis panning, pinch zoom, fixed gutter, no wrapping. */
 public class CodeView extends View {
@@ -35,6 +37,13 @@ public class CodeView extends View {
     private java.util.List<ProjectIndex.Sym> items = new ArrayList<>();
     private String hint, workDir, file;
     private final android.graphics.RectF popup = new android.graphics.RectF();
+    /** The guessed line: its whole text as it would be, and the line it belongs to. */
+    private String ghostLine;
+    private int ghostRow;
+    private boolean onGhost;
+    private final android.graphics.RectF ghostArea = new android.graphics.RectF();
+    private final Runnable guess = this::guess;
+    private Settings settings;
     private boolean onPopup;
     private int[] pair;            // {openRow, openCol, closeRow, closeCol}
     /** Marked lines (from 0): true for an error, false for a warning. */
@@ -52,7 +61,8 @@ public class CodeView extends View {
         connector = new ConnectorEngine(ctx.getSharedPreferences("connector", Context.MODE_PRIVATE));
         dp = getResources().getDisplayMetrics().density;
         p.setTypeface(Typeface.MONOSPACE);
-        setSize(14 * dp);
+        settings = new Settings(ctx);
+        setSize(settings.textSize() * dp);
         setFocusable(true);
         setFocusableInTouchMode(true);
         lines.add("");
@@ -69,7 +79,7 @@ public class CodeView extends View {
             @Override public boolean onSingleTapUp(MotionEvent e) { tap(e.getX(), e.getY()); return true; }
             @Override public void onLongPress(MotionEvent e) {
                 requestFocus();
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                buzz(HapticFeedbackConstants.LONG_PRESS);
                 closeMenu();
                 dragging = picking = true;
                 moved = false;
@@ -257,10 +267,19 @@ public class CodeView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) onPopup = !items.isEmpty() && popup.contains(e.getX(), e.getY());
+        if (action == MotionEvent.ACTION_DOWN) onGhost = !onPopup && ghost() != null && ghostArea.contains(e.getX(), e.getY());
+        if (onGhost) {
+            String added = ghost();
+            if (action == MotionEvent.ACTION_UP && added != null && ghostArea.contains(e.getX(), e.getY())) {
+                buzz(HapticFeedbackConstants.KEYBOARD_TAP);
+                acceptGhost(added);
+            }
+            return true;
+        }
         if (onPopup) {
             int i = (int) ((e.getY() - popup.top) / lh());
             if (action == MotionEvent.ACTION_UP && popup.contains(e.getX(), e.getY()) && i < items.size()) {
-                performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                buzz(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                 accept(items.get(i));
             }
             return true;
@@ -353,6 +372,13 @@ public class CodeView extends View {
         items.clear();
         hint = null;
         findPair();
+        // A guess stays while what is typed still agrees with it; otherwise a new one is made
+        // after a pause.
+        removeCallbacks(guess);
+        if (ghost() == null) {
+            ghostLine = null;
+            postDelayed(guess, settings.ghostDelay());
+        }
         if (listener != null) listener.onChanged();
         invalidate();
     }
@@ -451,13 +477,71 @@ public class CodeView extends View {
 
     public void insert(String t) { type(t); suggest(); }
 
+    /** Picks up changed settings. */
+    public void applySettings() {
+        setSize(settings.textSize() * dp);
+        ghostLine = null;
+        items.clear();
+        hint = null;
+        clamp();
+        invalidate();
+    }
+
+    private void buzz(int kind) {
+        if (settings.vibration()) performHapticFeedback(kind);
+    }
+
+    private void guess() {
+        ghostLine = null;
+        if (!settings.ghost() || lang != Highlighter.JAVA || file == null || !file.endsWith(".java")
+                || hasSel() || !closersOnly(lines.get(row).substring(col))
+                || ConnectorEngine.at(lines, row, col, lang).inText()) return;
+        String head = lines.get(row).substring(0, col);
+        try {
+            String added = new LineCompleter(index.corpus(file), index.resources()).complete(lines, row, head);
+            if (added != null) {
+                ghostLine = head + added;
+                ghostRow = row;
+            }
+        } catch (RuntimeException e) {          // a guess is never worth a crash
+            android.util.Log.e("PixelX", "Could not complete the line", e);
+        }
+        invalidate();
+    }
+
+    /** What may follow the cursor: brackets that were closed automatically. */
+    private static boolean closersOnly(String s) {
+        for (int i = 0; i < s.length(); i++) if (")]};\"' ".indexOf(s.charAt(i)) < 0) return false;
+        return true;
+    }
+
+    /** What the guess would still add at the cursor, or null when it no longer applies. */
+    private String ghost() {
+        if (ghostLine == null || ghostRow != row || row >= lines.size() || hasSel()) return null;
+        String s = lines.get(row);
+        if (col > s.length() || col >= ghostLine.length() || !ghostLine.startsWith(s.substring(0, col))
+                || !closersOnly(s.substring(col))) return null;
+        return ghostLine.substring(col);
+    }
+
+    private void acceptGhost(String added) {
+        String rest = lines.get(row).substring(col);
+        // closers the guess brings itself are replaced, others stay behind it
+        int replaced = !rest.isEmpty() && added.contains(rest.trim()) ? rest.length() : 0;
+        ghostLine = null;
+        replace(0, replaced, added);
+        reveal();
+        notifyChanged();
+        suggest();
+    }
+
     private void suggest() {
         items.clear();
         hint = null;
         if (lang == Highlighter.JAVA && !hasSel() && !ConnectorEngine.at(lines, row, col, lang).inText()) {
             String head = lines.get(row).substring(0, col);
-            items = index.complete(lines, row, head, file);
-            hint = index.signature(lines, head, file);
+            if (settings.suggestionList()) items = index.complete(lines, row, head, file);
+            if (settings.parameterHints()) hint = index.signature(lines, head, file);
         }
         invalidate();
     }
@@ -500,7 +584,20 @@ public class CodeView extends View {
     private void drawHints(Canvas g, float gw, float lh, float base) {
         popup.setEmpty();
         float cx = gw - sx + xs(lines.get(row))[col], y = row * lh - sy;
-        if (!items.isEmpty() && col == lines.get(row).length()) {
+        String added = ghost();
+        ghostArea.setEmpty();
+        if (added != null) {
+            String rest = lines.get(row).substring(col);
+            String shown = rest.isEmpty() || added.contains(rest.trim()) ? added : added + rest;
+            float end = cx + p.measureText(shown);
+            if (!rest.isEmpty()) {          // hide the closers the guess is drawn over
+                p.setColor(Theme.LINE);
+                g.drawRect(cx + 2 * dp, y, Math.max(end, cx + p.measureText(rest)), y + lh, p);
+            }
+            p.setColor(Theme.GHOST);
+            g.drawText(shown, cx + 3 * dp, y + base, p);
+            ghostArea.set(cx + 14 * dp, y, Math.max(end, cx + 60 * dp), y + lh);
+        } else if (settings.ghost() && !items.isEmpty() && col == lines.get(row).length()) {
             p.setColor(Theme.GHOST);
             g.drawText(items.get(0).name.substring(prefix().length()), cx + 3 * dp, y + base, p);
         }
@@ -536,6 +633,7 @@ public class CodeView extends View {
         if (hasSel() || t.length() != 1) { replace(0, 0, t); return; }
         char c = t.charAt(0);
         if (c == '\n') { newLine(); return; }
+        if (!settings.autoClose()) { replace(0, 0, t); return; }
         String s = lines.get(row), head = s.substring(0, col);
         boolean blank = head.trim().isEmpty();
         if (blank && c != ' ' && c != '\t') ident.observe(row, head);
@@ -724,7 +822,7 @@ public class CodeView extends View {
 
     private void holdCursor() {
         if (!dragging || moved) return;
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        buzz(HapticFeedbackConstants.LONG_PRESS);
         picking = true;
         selectWord(downX + grabX, downY + grabY);
         grabX = grabY = 0;
@@ -875,7 +973,9 @@ public class CodeView extends View {
     /** "line:column", both from 1. */
     public String lineColumn() { return (row + 1) + ":" + (col + 1); }
     public void indent() {
-        if (items.isEmpty()) insert(ident.unit());
+        String added = ghost();
+        if (added != null) acceptGhost(added);
+        else if (items.isEmpty()) insert(ident.unit());
         else accept(items.get(0));
     }
 

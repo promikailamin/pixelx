@@ -26,7 +26,7 @@ public final class ProjectCheck {
     private ProjectCheck() {}
 
     public static List<Problem> check(Context context, File project, File file, String text) throws Exception {
-        return Analyzer.check(file, text, prepare(context, project));
+        return filter(context, Analyzer.check(file, text, prepare(context, project)));
     }
 
     /** Every source, resource and config file; files without problems are left out. */
@@ -37,10 +37,15 @@ public final class ProjectCheck {
         Map<File, List<Problem>> out = new LinkedHashMap<>();
         for (File file : files) {
             String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-            List<Problem> found = Analyzer.check(file, text, prepared);
+            List<Problem> found = filter(context, Analyzer.check(file, text, prepared));
             if (!found.isEmpty()) out.put(file, found);
         }
         return out;
+    }
+
+    private static List<Problem> filter(Context context, List<Problem> found) {
+        if (!new Settings(context).warnings()) found.removeIf(p -> !p.error);
+        return found;
     }
 
     private static void collect(File dir, List<File> out) {
@@ -115,7 +120,8 @@ public final class ProjectCheck {
                 includes.add(0, original.getParentFile());
                 try {
                     return NativeBuild.check(NdkPlugin.toolchain(context, line -> Log.i("PixelX", line)),
-                            copy, copy.getParentFile(), includes, options, new CancelToken());
+                            copy, copy.getParentFile(), includes, options,
+                            new Settings(context).deepCheck(), new CancelToken());
                 } finally {
                     includes.remove(0);
                 }

@@ -19,6 +19,7 @@ public final class Haptics {
     }
 
     private static void play(Context context, long[] pattern) {
+        if (!new Settings(context).vibration()) return;
         Vibrator vibrator = context.getSystemService(Vibrator.class);
         if (vibrator != null && vibrator.hasVibrator()) {
             vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1));

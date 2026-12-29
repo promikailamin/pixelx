@@ -3,6 +3,7 @@ package pro.pixelx.ui;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -30,6 +31,7 @@ import java.util.concurrent.Executors;
 import codeformatter.CodeFormatter;
 import pro.pixelx.Builder;
 import pro.pixelx.ProjectCheck;
+import pro.pixelx.Settings;
 import pro.pixelx.analysis.Analyzer;
 import pro.pixelx.analysis.Problem;
 import pro.pixelx.R;
@@ -42,8 +44,7 @@ public final class EditorActivity extends Activity {
     private static final long MAX_FILE = 1_000_000;
     private static final String[] SYMBOLS = {"/", "+", "-", "*", "=", "<", ">", "{", "}", "(", ")", ";",
             ".", "\"", "[", "]", "!", "&", "|", ":", "@"};
-    private static final int MAX_TABS = 10;
-
+    
     /** An open file. Each keeps its own view, so cursor and undo survive tab switches. */
     private static final class Tab {
         CodeView view;
@@ -64,6 +65,7 @@ public final class EditorActivity extends Activity {
     private File project, file;
     private Tab tab;
     private TextView name, position, problems, message;
+    private Settings settings;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** Checks run one at a time, away from the screen. */
     private final ExecutorService checker = Executors.newSingleThreadExecutor();
@@ -85,6 +87,7 @@ public final class EditorActivity extends Activity {
         name = findViewById(R.id.name);
         position = findViewById(R.id.position);
         host = findViewById(R.id.host);
+        settings = new Settings(this);
         tabBar = findViewById(R.id.tabs);
         problems = findViewById(R.id.problems);
         message = findViewById(R.id.message);
@@ -189,7 +192,7 @@ public final class EditorActivity extends Activity {
                 showMessage();
                 // wait for a pause in typing
                 main.removeCallbacks(check);
-                main.postDelayed(check, 900);
+                main.postDelayed(check, settings.checkDelay());
             };
         } else if (!found.view.modified && next.lastModified() != found.stamp) {
             load(found, next);
@@ -198,7 +201,7 @@ public final class EditorActivity extends Activity {
         tab = found;
         if (!recent.contains(next)) {
             recent.add(next);
-            while (recent.size() > MAX_TABS) loaded.remove(recent.remove(0));
+            while (recent.size() > settings.tabs()) loaded.remove(recent.remove(0));
         }
         remember();
         host.removeAllViews();
@@ -214,7 +217,7 @@ public final class EditorActivity extends Activity {
     private void check() {
         Tab on = tab;
         File of = file;
-        if (on == null || of == null || !Analyzer.handles(of)) return;
+        if (on == null || of == null || !settings.liveCheck() || !Analyzer.handles(of)) return;
         String text = on.view.getText();
         if (text.equals(on.checked)) return;
         checker.execute(() -> {
@@ -430,6 +433,7 @@ public final class EditorActivity extends Activity {
             if (save()) BuildDialog.build(this, project);
         });
         menuItem(box, d, "Check project for problems", this::checkProject);
+        menuItem(box, d, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class)));
         menuItem(box, d, "Select all", () -> tab.view.selectAll());
         menuItem(box, d, "Copy", () -> tab.view.copy());
         menuItem(box, d, "Cut", () -> tab.view.cut());
@@ -448,6 +452,23 @@ public final class EditorActivity extends Activity {
         super.onResume();
         // picks up changes made by another app while this one was away
         if (file != null && !tab.view.modified && file.isFile() && file.lastModified() != tab.stamp) load(tab, file);
+        if (tab != null) apply_settings();
+    }
+
+    /** Settings may have changed while another screen was in front. */
+    private void apply_settings() {
+        ((View) findViewById(R.id.symbols).getParent()).setVisibility(settings.symbolBar() ? View.VISIBLE : View.GONE);
+        for (Tab t : loaded.values()) {
+            t.view.applySettings();
+            t.checked = null;
+            if (!settings.liveCheck()) {
+                t.problems = new ArrayList<>();
+                t.view.setMarks(new SparseBooleanArray());
+            }
+        }
+        showProblems();
+        main.removeCallbacks(check);
+        main.post(check);
     }
 
     @Override
