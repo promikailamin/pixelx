@@ -15,7 +15,7 @@ import java.util.function.Consumer;
 
 import dalvik.system.PathClassLoader;
 
-/** The separate "PixelX AI" app (repository pixelx_ai): a small model that finishes the line. */
+/** The separate "PixelX AI" app (repository pixelx_ai): a small model that writes what comes next. */
 public final class AiPlugin {
     private static final String PACKAGE = "pro.pixelx.ai";
     private static final String API_KEY = "pro.pixelx.ai.api";
@@ -49,7 +49,10 @@ public final class AiPlugin {
         return info(context) != null;
     }
 
-    /** Asks for the rest of the line. The answer comes on the UI thread, unless a newer request came. */
+    /**
+     * Asks for the code after the cursor: the rest of the line and perhaps more lines. The answer
+     * comes on the UI thread, again each time it has grown, until a newer request is made.
+     */
     public static void complete(Context context, String facts, String prefix, Consumer<String> answer) {
         Context app = context.getApplicationContext();
         int request = stop();
@@ -57,10 +60,12 @@ public final class AiPlugin {
             if (request != latest) return;
             try {
                 if (!load(app) || request != latest) return;
-                String added = (String) complete.invoke(engine, facts, prefix, 24, 0.3f);
-                if (!added.isEmpty()) UI.post(() -> {
-                    if (request == latest) answer.accept(added);
-                });
+                Consumer<String> show = added -> {
+                    if (!added.isEmpty()) UI.post(() -> {
+                        if (request == latest) answer.accept(added);
+                    });
+                };
+                show.accept((String) complete.invoke(engine, facts, prefix, 80, 0.3f, show));
             } catch (Exception | OutOfMemoryError | LinkageError e) {     // never worth a crash
                 Log.e("PixelX", "PixelX AI failed", e);
             }
@@ -89,7 +94,8 @@ public final class AiPlugin {
         ClassLoader loader = new PathClassLoader(info.applicationInfo.sourceDir,
                 ClassLoader.getSystemClassLoader().getParent());
         Class<?> type = loader.loadClass("pro.pixelx.ai.Engine");
-        complete = type.getMethod("complete", String.class, String.class, int.class, float.class);
+        complete = type.getMethod("complete", String.class, String.class, int.class, float.class,
+                Consumer.class);
         cancel = type.getMethod("cancel");
         try (InputStream model = app.createPackageContext(PACKAGE, 0).getAssets().open("pixelx-ai.bin")) {
             engine = type.getConstructor(InputStream.class).newInstance(model);
