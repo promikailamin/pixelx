@@ -20,8 +20,6 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
-import javax.annotation.processing.Processor;
-
 import org.eclipse.jdt.internal.compiler.apt.dispatch.BatchAnnotationProcessorManager;
 import org.eclipse.jdt.internal.compiler.batch.Main;
 
@@ -110,7 +108,10 @@ final class AnnotationProcessing {
         List<Object> out = new ArrayList<>();
         try {
             if (names.isEmpty()) {
-                for (Processor p : ServiceLoader.load(Processor.class, loader)) out.add(p);
+                // By name: javac, building PixelX against android.jar, does not see this class.
+                Class<?> processor = Class.forName("javax.annotation.processing.Processor", false,
+                        AnnotationProcessing.class.getClassLoader());
+                for (Object p : ServiceLoader.load(processor, loader)) out.add(p);
             } else {
                 for (String name : names) {
                     out.add(loader.loadClass(name).getDeclaredConstructor().newInstance());
