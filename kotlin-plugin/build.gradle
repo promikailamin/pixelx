@@ -68,7 +68,7 @@ abstract class AdaptCompiler extends DefaultTask {
     @TaskAction
     void adapt() {
         def renamed = ["java/lang/management/": "pro/pixelx/kotlin/shim/management/",
-                       "java/beans/": "pro/pixelx/kotlin/shim/beans/"]
+                       "java/beans/Introspector": "pro/pixelx/kotlin/shim/beans/Introspector"]
         def remapper = new Remapper() {
             @Override
             String map(String name) {
