@@ -23,3 +23,16 @@ adb shell "ls -R $D/out"
 adb logcat -d -t 100 AndroidRuntime:E '*:F' | tail -20
 grep -q '^EXIT 0' "$work/log"
 adb shell "test -f $D/out/demo/MainActivity.class"
+
+# Probe: the String case with what desktop Java would report about itself.
+adb shell "sed -i 's/(int length)/(String text)/' $D/src/Helper.java; sed -i 's/view.text.length)/view.text.toString())/' $D/src/Main.kt"
+probe() {   # probe <name> <vm options>
+    name=$1; shift
+    adb shell "rm -rf $D/out; mkdir -p $D/out; cd $D && CLASSPATH=$D/plugin.apk app_process -Xmx1024m -Xss16m $* \
+        -Djava.io.tmpdir=$D/tmp -Didea.home.path=$D/home /system/bin org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+        -kotlin-home $D/home -no-jdk -no-stdlib -no-reflect -Xuse-fast-jar-file-system=false -jvm-target 17 -verbose \
+        -d $D/out -classpath $CP $D/src; echo EXIT \$?" 2>&1 | grep -E 'EXIT|error:|Exception|xception:|^\s+at ' | head -60 | sed "s/^/[$name] /"
+}
+probe plain
+probe version -Djava.version=17 -Djava.specification.version=17 -Djava.class.version=61.0
+probe assert -Didea.is.internal=true -Didea.disposer.debug=on
