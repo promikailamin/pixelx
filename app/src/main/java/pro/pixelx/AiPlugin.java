@@ -18,8 +18,6 @@ import dalvik.system.PathClassLoader;
 /** The separate "PixelX AI" app (repository pixelx_ai): a small model that writes what comes next. */
 public final class AiPlugin {
     private static final String PACKAGE = "pro.pixelx.ai";
-    private static final String API_KEY = "pro.pixelx.ai.api";
-    private static final int API = 1;
     private static final ExecutorService THREAD = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "pixelx-ai");
         t.setPriority(Thread.NORM_PRIORITY - 1);
@@ -36,10 +34,9 @@ public final class AiPlugin {
     private AiPlugin() {}
 
     private static PackageInfo info(Context context) {
+        if (!Plugins.AI.usable(context)) return null;
         try {
-            PackageInfo info = context.getPackageManager().getPackageInfo(PACKAGE, PackageManager.GET_META_DATA);
-            android.os.Bundle meta = info.applicationInfo.metaData;
-            return meta != null && meta.getInt(API_KEY) == API ? info : null;
+            return context.getPackageManager().getPackageInfo(PACKAGE, 0);
         } catch (PackageManager.NameNotFoundException e) {
             return null;
         }
@@ -47,6 +44,12 @@ public final class AiPlugin {
 
     public static boolean installed(Context context) {
         return info(context) != null;
+    }
+
+    /** Frees the model, after the plugin was turned off. */
+    static void unload() {
+        stop();
+        THREAD.execute(() -> engine = null);
     }
 
     /**

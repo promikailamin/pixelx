@@ -7,6 +7,7 @@ import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import pro.pixelx.Plugins;
 import pro.pixelx.R;
 import pro.pixelx.Settings;
 
@@ -24,12 +25,21 @@ public class SettingsActivity extends Activity {
         settings = new Settings(this);
         list = findViewById(R.id.list);
         findViewById(R.id.close).setOnClickListener(v -> finish());
+    }
 
+    @Override
+    protected void onResume() {
+        super.onResume();                  // a plugin may have been turned on, off or installed
+        list.removeAllViews();
+        fill();
+    }
+
+    private void fill() {
         header("Code completion");
         toggle("Line completion (ghost text)", Settings.GHOST);
         choice("Show ghost text after", Settings.GHOST_DELAY, 250,
                 new int[]{100, 250, 500, 1000}, new String[]{"0.1 s", "0.25 s", "0.5 s", "1 s"});
-        toggle("AI line completion (needs the PixelX AI app)", Settings.AI);
+        pluginToggle("AI line completion", Settings.AI, Plugins.AI);
         toggle("Suggestion list", Settings.SUGGESTIONS);
         toggle("Parameter hints", Settings.HINTS);
 
@@ -46,7 +56,7 @@ public class SettingsActivity extends Activity {
         choice("Check after a pause of", Settings.CHECK_DELAY, 900,
                 new int[]{500, 900, 2000}, new String[]{"0.5 s", "0.9 s", "2 s"});
         toggle("Show warnings", Settings.WARNINGS);
-        toggle("Deep C/C++ analysis", Settings.DEEP_CHECK);
+        pluginToggle("Deep C/C++ analysis", Settings.DEEP_CHECK, Plugins.NDK);
 
         header("General");
         toggle("Vibration", Settings.VIBRATION);
@@ -58,12 +68,24 @@ public class SettingsActivity extends Activity {
         list.addView(view);
     }
 
-    private void toggle(String title, String key) {
+    /** A switch that only works with a plugin; without it, greyed out and saying why. */
+    private void pluginToggle(String title, String key, Plugins plugin) {
+        Switch view = toggle(title, key);
+        String problem = plugin.problem(this);
+        if (problem == null) return;
+        view.setText(title + "\n" + problem);
+        view.setOnCheckedChangeListener(null);
+        view.setChecked(false);
+        Ui.enable(view, false);
+    }
+
+    private Switch toggle(String title, String key) {
         Switch view = (Switch) getLayoutInflater().inflate(R.layout.item_library_switch, list, false);
         view.setText(title);
         view.setChecked(settings.on(key));
         view.setOnCheckedChangeListener((v, on) -> settings.set(key, on));
         list.addView(view);
+        return view;
     }
 
     private void choice(String title, String key, int fallback, int[] values, String[] names) {

@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import pro.pixelx.Builder;
-import pro.pixelx.NdkPlugin;
+import pro.pixelx.Plugins;
 import pro.pixelx.R;
 import pro.pixelx.project.Projects;
 
@@ -45,7 +45,8 @@ public final class HomeScreen {
         this.open = open;
 
         view = ui.inflate(R.layout.screen_home);
-        view.findViewById(R.id.plugins).setOnClickListener(v -> plugins());
+        view.findViewById(R.id.plugins).setOnClickListener(v -> activity.startActivity(
+                new android.content.Intent(activity, PluginsActivity.class)));
         view.findViewById(R.id.libraries).setOnClickListener(v -> LibrariesSheet.show(ui));
         view.findViewById(R.id.settings).setOnClickListener(v -> activity.startActivity(
                 new android.content.Intent(activity, SettingsActivity.class)));
@@ -88,15 +89,6 @@ public final class HomeScreen {
         });
     }
 
-    private void plugins() {
-        String problem = NdkPlugin.problem(ui.context);
-        View box = ui.inflate(R.layout.sheet_plugins);
-        TextView state = box.findViewById(R.id.state);
-        state.setText(problem != null ? problem : "Installed, version " + NdkPlugin.version(ui.context) + ".");
-        state.setTextColor(ui.color(problem != null ? R.color.danger : R.color.subtle));
-        ui.sheet("Plugins", box);
-    }
-
     private void newProject() {
         Dialog[] dialog = new Dialog[1];
         View box = ui.inflate(R.layout.sheet_new_project);
@@ -105,6 +97,11 @@ public final class HomeScreen {
         TextView error = box.findViewById(R.id.error);
         Switch androidx = box.findViewById(R.id.androidx);
         Switch cpp = box.findViewById(R.id.cpp);
+        String noCpp = Plugins.NDK.problem(ui.context);
+        if (noCpp != null) {
+            cpp.setText(ui.context.getString(R.string.use_cpp) + "\n" + noCpp);
+            Ui.enable(cpp, false);
+        }
         pkg.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}

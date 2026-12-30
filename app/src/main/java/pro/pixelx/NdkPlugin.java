@@ -1,10 +1,8 @@
 package pro.pixelx;
 
 import android.content.Context;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.os.Build;
 import android.system.ErrnoException;
 import android.system.Os;
 
@@ -27,34 +25,12 @@ import pro.pixelx.project.Projects;
  */
 public final class NdkPlugin {
     public static final String PACKAGE = "pro.pixelx.ndk";
-    private static final String API_KEY = "pro.pixelx.ndk.api";
-    /** The plugin layout this PixelX understands. */
-    private static final int API = 1;
 
     private NdkPlugin() {}
 
     /** @return why the plugin can't be used, or null when it can */
     public static String problem(Context context) {
-        if (Build.VERSION.SDK_INT < 28) return "C/C++ building needs Android 9 or newer.";
-        PackageManager pm = context.getPackageManager();
-        ApplicationInfo app;
-        try {
-            app = pm.getApplicationInfo(PACKAGE, PackageManager.GET_META_DATA);
-        } catch (PackageManager.NameNotFoundException e) {
-            return "PixelX NDK is not installed.";
-        }
-        int api = app.metaData == null ? 0 : app.metaData.getInt(API_KEY);
-        if (api < API) return "Update PixelX NDK: it is too old for this PixelX.";
-        if (api > API) return "Update PixelX: it is too old for this PixelX NDK.";
-        return null;
-    }
-
-    public static String version(Context context) {
-        try {
-            return context.getPackageManager().getPackageInfo(PACKAGE, 0).versionName;
-        } catch (PackageManager.NameNotFoundException e) {
-            return "";
-        }
+        return Plugins.NDK.problem(context);
     }
 
     /** Makes the toolchain ready to run; unpacks it again only after the plugin was updated. */

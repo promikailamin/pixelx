@@ -1,7 +1,6 @@
 package pro.pixelx;
 
 import android.content.Context;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 
@@ -20,22 +19,17 @@ import pro.pixelx.pipeline.KotlinCompiler;
 /** The separate "PixelX Kotlin" app (module kotlin-plugin): the compiler and the standard library. */
 final class KotlinPlugin {
     private static final String PACKAGE = "pro.pixelx.kotlin";
-    private static final String API_KEY = "pro.pixelx.kotlin.api";
-    private static final int API = 1;
 
     private KotlinPlugin() {}
 
     private static PackageInfo info(Context context) throws BuildException {
-        PackageInfo info;
+        String problem = Plugins.KOTLIN.problem(context);
+        if (problem != null) throw new BuildException("This project has Kotlin. " + problem);
         try {
-            info = context.getPackageManager().getPackageInfo(PACKAGE, PackageManager.GET_META_DATA);
+            return context.getPackageManager().getPackageInfo(PACKAGE, 0);
         } catch (PackageManager.NameNotFoundException e) {
             throw new BuildException("This project has Kotlin: the PixelX Kotlin app is needed.");
         }
-        ApplicationInfo app = info.applicationInfo;
-        int api = app.metaData == null ? 0 : app.metaData.getInt(API_KEY);
-        if (api != API) throw new BuildException("PixelX and PixelX Kotlin don't match: update both.");
-        return info;
     }
 
     static KotlinCompiler compiler(Context context) throws BuildException, IOException {
