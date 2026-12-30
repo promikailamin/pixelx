@@ -1,4 +1,11 @@
 import javax.inject.Inject
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.Remapper
 
 apply plugin: "com.android.application"
 
@@ -35,6 +42,108 @@ androidComponents {
     onVariants(selector().all()) { variant ->
         variant.sources.assets.addGeneratedSourceDirectory(collectStdlib) { it.outputDir }
     }
+}
+
+// The compiler is made for desktop Java. Classes that Android does not have are renamed to the
+// stand-ins in src/main/java (pro.pixelx.kotlin.shim), and the ones still missing are listed.
+def compilerConfig = configurations.create("compiler") {
+    // These stay ordinary dependencies, so that there is one copy of each.
+    exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib"
+    exclude group: "org.jetbrains", module: "annotations"
+    canBeConsumed = false
+    canBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+    }
+}
+
+abstract class AdaptCompiler extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getJars()
+    @InputFiles abstract ConfigurableFileCollection getPlatform()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void adapt() {
+        def renamed = ["java/lang/management/": "pro/pixelx/kotlin/shim/management/",
+                       "java/beans/Introspector": "pro/pixelx/kotlin/shim/beans/Introspector"]
+        def remapper = new Remapper() {
+            @Override
+            String map(String name) {
+                for (e in renamed.entrySet()) {
+                    if (name.startsWith(e.key)) return e.value + name.substring(e.key.length())
+                }
+                return name
+            }
+        }
+        Set<String> present = new HashSet<>()
+        (platform.files + jars.files).each { File f ->
+            new ZipFile(f).withCloseable { zip ->
+                zip.entries().each { if (it.name.endsWith(".class")) present << it.name[0..-7] }
+            }
+        }
+        Map<String, Set<String>> missing = new TreeMap<>()
+        def note = { String owner, String member ->
+            if (owner ==~ /(java|javax|jdk|sun|com\/sun)\/.*/ && !present.contains(owner)) {
+                missing.computeIfAbsent(owner) { new TreeSet<String>() }
+                if (member != null) missing[owner] << member
+            }
+        }
+        def out = outputDir.get().asFile
+        out.deleteDir()
+        out.mkdirs()
+        jars.files.each { File jar ->
+            new ZipFile(jar).withCloseable { zip ->
+                new ZipOutputStream(new File(out, jar.name).newOutputStream()).withCloseable { to ->
+                    zip.entries().each { entry ->
+                        if (entry.directory) return
+                        byte[] bytes = zip.getInputStream(entry).withCloseable { it.readAllBytes() }
+                        if (entry.name.endsWith(".class") && !entry.name.endsWith("module-info.class")
+                                && !entry.name.startsWith("META-INF/")) {
+                            scan(bytes, note)
+                            def writer = new ClassWriter(0)
+                            new ClassReader(bytes).accept(new ClassRemapper(writer, remapper), 0)
+                            bytes = writer.toByteArray()
+                        }
+                        to.putNextEntry(new ZipEntry(entry.name))
+                        to.write(bytes)
+                        to.closeEntry()
+                    }
+                }
+            }
+        }
+        missing.each { owner, members -> println("MISSING " + owner + " " + members.take(40).join(" ")) }
+    }
+
+    /** Every class and member the constant pool points at. */
+    static void scan(byte[] bytes, Closure note) {
+        def reader = new ClassReader(bytes)
+        char[] buffer = new char[reader.maxStringLength]
+        for (int i = 1; i < reader.itemCount; i++) {
+            int at = reader.getItem(i)
+            if (at == 0) continue
+            int tag = reader.readByte(at - 1)
+            if (tag == 7) {                                      // a class
+                String name = reader.readUTF8(at, buffer)
+                if (name != null && !name.startsWith("[")) note(name, null)
+            } else if (tag == 9 || tag == 10 || tag == 11) {     // field, method, interface method
+                String owner = reader.readClass(at, buffer)
+                int pair = reader.getItem(reader.readUnsignedShort(at + 2))
+                if (!owner.startsWith("[")) {
+                    note(owner, (tag == 9 ? "field:" : "") + reader.readUTF8(pair, buffer) + reader.readUTF8(pair + 2, buffer))
+                }
+            }
+        }
+    }
+}
+
+def adaptCompiler = tasks.register("adaptCompiler", AdaptCompiler) {
+    jars.from(compilerConfig)
+    platform.from(androidComponents.sdkComponents.bootClasspath)
+    platform.from(file("../app/libs/javax.jar"))
+    outputDir = layout.buildDirectory.dir("adapted-compiler")
 }
 
 android {
@@ -83,7 +192,11 @@ android {
 }
 
 dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-compiler-embeddable:${kotlinVersion}"
+    compiler "org.jetbrains.kotlin:kotlin-compiler-embeddable:${kotlinVersion}"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
+    implementation "javax.xml.stream:stax-api:1.0-2"    // Android has no StAX
+    implementation "org.jetbrains.intellij.deps:trove4j:1.0.20200330"  // gnu.trove, used but not bundled
+    implementation files(adaptCompiler.map { fileTree(it.outputDir).matching { include "*.jar" } })
     implementation files("../app/libs/javax.jar")      // Android has no javax.lang.model
     stdlib "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
     stdlib "org.jetbrains:annotations:13.0"
