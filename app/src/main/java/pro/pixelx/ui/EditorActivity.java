@@ -32,6 +32,7 @@ import codeformatter.CodeFormatter;
 import pro.pixelx.Builder;
 import pro.pixelx.ProjectCheck;
 import pro.pixelx.Settings;
+import pro.pixelx.AiPlugin;
 import pro.pixelx.analysis.Analyzer;
 import pro.pixelx.analysis.Problem;
 import pro.pixelx.R;
@@ -270,6 +271,73 @@ public final class EditorActivity extends Activity {
         message.setVisibility(out.length() == 0 ? View.GONE : View.VISIBLE);
         message.setText(out);
         message.setTextColor(error ? 0xFFFF6B6B : 0xFFFFC107);
+        boolean fixable = error && file != null && file.getName().endsWith(".java") && settings.ai()
+                && AiPlugin.fixes(this);
+        if (fixable) message.setText(out.append("\nTap to fix with AI"));
+        message.setOnClickListener(fixable ? v -> fix() : null);
+        message.setClickable(fixable);
+    }
+
+    /** Asks PixelX AI for the marked line again, and offers only what the checker accepts. */
+    private void fix() {
+        Tab on = tab;
+        File of = file;
+        int at = on.view.line();
+        String text = on.view.getText();
+        String broken = on.view.lineText(at);
+        List<Problem> before = on.problems;
+        String[] lines = text.split("\n", -1);
+        StringBuilder prefix = new StringBuilder();
+        for (int i = 0; i < at; i++) prefix.append(lines[i]).append('\n');
+        String indent = broken.substring(0, broken.length() - broken.replaceAll("^\\s+", "").length());
+        Ui.toast(this, "Looking for a fix ...");
+        AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, found -> {
+            if (isFinishing() || checker.isShutdown()) return;
+            checker.execute(() -> {
+                String good = null;
+                for (String candidate : found) {
+                    String line = indent + candidate.trim();
+                    if (line.equals(broken)) continue;
+                    lines[at] = line;
+                    try {
+                        if (accepts(ProjectCheck.check(getApplicationContext(), project, of,
+                                String.join("\n", lines)), before, at)) {
+                            good = line;
+                            break;
+                        }
+                    } catch (Throwable e) {
+                        Log.e("PixelX", "Could not check a fix", e);
+                        break;
+                    }
+                }
+                String result = good;
+                main.post(() -> offer(on, at, broken, text, result));
+            });
+        });
+    }
+
+    /** The line has no error any more, and no new error appeared elsewhere. */
+    private static boolean accepts(List<Problem> after, List<Problem> before, int at) {
+        int was = 0, is = 0;
+        for (Problem p : before) if (p.error) was++;
+        for (Problem p : after) {
+            if (!p.error) continue;
+            if (p.line - 1 == at) return false;
+            is++;
+        }
+        return is < was;
+    }
+
+    private void offer(Tab on, int at, String broken, String text, String line) {
+        if (isFinishing() || on != tab || !on.view.getText().equals(text)) return;
+        if (line == null) {
+            Ui.toast(this, "No fix found that passes the check");
+            return;
+        }
+        Dialog[] d = new Dialog[1];
+        LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
+        menuItem(box, d, "Replace with:  " + line.trim(), () -> on.view.replaceLine(at, line));
+        d[0] = ui.sheet("Fix line " + (at + 1), scrolled(box));
     }
 
     private void list(String title, List<Problem> found) {

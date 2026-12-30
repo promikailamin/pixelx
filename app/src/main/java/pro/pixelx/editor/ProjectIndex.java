@@ -280,9 +280,22 @@ final class ProjectIndex {
 
     /** Read again after a moment, so a layout or string added elsewhere shows up. */
     /** For PixelX AI: one line per layout the code uses, "// layout name: Type id=x, ...". */
-    String layoutFacts(String code) {
+    private Map<String, List<String>> classes;
+    private Object classesOf;
+    private String classesWithout;
+
+    /** What PixelX AI is told about a file: the ids of its layouts, then the classes it names. */
+    String aiFacts(List<String> lines, String file) {
         resources();                        // refreshes resDirs
-        return LayoutFacts.of(code, resDirs);
+        Map<String, List<String>> all = texts;
+        if (classes == null || classesOf != all || !java.util.Objects.equals(classesWithout, file)) {
+            classes = new HashMap<>();
+            for (String path : new TreeSet<>(all.keySet()))
+                if (!path.equals(file)) ProjectFacts.members(all.get(path), classes);
+            classesOf = all;
+            classesWithout = file;
+        }
+        return LayoutFacts.of(String.join("\n", lines), resDirs) + ProjectFacts.of(lines, classes);
     }
 
     Map<String, TreeSet<String>> resources() {

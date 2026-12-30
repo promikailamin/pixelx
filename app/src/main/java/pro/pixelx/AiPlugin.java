@@ -27,7 +27,7 @@ public final class AiPlugin {
 
     // Written on THREAD only.
     private static volatile Object engine;
-    private static Method complete, cancel;
+    private static Method complete, cancel, fix, close;    // fix and close: newer plugins only
     private static long loadedAt;
     private static volatile int latest;
 
@@ -66,7 +66,47 @@ public final class AiPlugin {
     /** Frees the model, after the plugin was turned off. */
     static void unload() {
         stop();
-        THREAD.execute(() -> engine = null);
+        THREAD.execute(AiPlugin::drop);
+    }
+
+    /** The C runner keeps its memory outside the Java heap, so it is freed by hand. */
+    private static void drop() {
+        Object old = engine;
+        engine = null;
+        if (old != null && close != null) {
+            try {
+                close.invoke(old);
+            } catch (ReflectiveOperationException e) {
+                Log.e("PixelX", "PixelX AI did not close", e);
+            }
+        }
+    }
+
+    /** True unless the installed plugin is too old to repair lines. */
+    public static boolean fixes(Context context) {
+        PackageInfo info = info(context);
+        return info != null && (engine == null || loadedAt != info.lastUpdateTime || fix != null);
+    }
+
+    /**
+     * Asks for other ways to write a broken line. The candidates, possibly none, come on the UI
+     * thread; the caller has to check them, the model only proposes.
+     */
+    public static void fix(Context context, String facts, String prefix, String broken,
+                           Consumer<String[]> answer) {
+        Context app = context.getApplicationContext();
+        int request = stop();
+        THREAD.execute(() -> {
+            String[] found = new String[0];
+            try {
+                if (request == latest && load(app) && fix != null)
+                    found = (String[]) fix.invoke(engine, facts, prefix, broken, 5);
+            } catch (Exception | OutOfMemoryError | LinkageError e) {
+                Log.e("PixelX", "PixelX AI failed", e);
+            }
+            String[] result = found;
+            UI.post(() -> answer.accept(result));
+        });
     }
 
     /**
@@ -110,13 +150,19 @@ public final class AiPlugin {
         PackageInfo info = info(app);
         if (info == null) return false;
         if (engine != null && loadedAt == info.lastUpdateTime) return true;
-        engine = null;
+        drop();
         ClassLoader loader = new PathClassLoader(info.applicationInfo.sourceDir,
-                ClassLoader.getSystemClassLoader().getParent());
+                info.applicationInfo.nativeLibraryDir, ClassLoader.getSystemClassLoader().getParent());
         Class<?> type = loader.loadClass("pro.pixelx.ai.Engine");
         complete = type.getMethod("complete", String.class, String.class, int.class, float.class,
                 Consumer.class);
         cancel = type.getMethod("cancel");
+        try {
+            fix = type.getMethod("fix", String.class, String.class, String.class, int.class);
+            close = type.getMethod("close");
+        } catch (NoSuchMethodException e) {
+            fix = close = null;
+        }
         try (InputStream model = app.createPackageContext(PACKAGE, 0).getAssets().open("pixelx-ai.bin")) {
             engine = type.getConstructor(InputStream.class).newInstance(model);
         }
