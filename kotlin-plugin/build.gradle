@@ -201,3 +201,11 @@ dependencies {
     stdlib "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}"
     stdlib "org.jetbrains:annotations:13.0"
 }
+
+// The untouched compiler for a desktop JVM, to tell Android problems from compiler settings.
+tasks.register("desktopCompiler", Copy) {
+    from configurations.detachedConfiguration(
+            dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:${kotlinVersion}"),
+            dependencies.create("org.jetbrains.intellij.deps:trove4j:1.0.20200330"))
+    into layout.buildDirectory.dir("desktop")
+}
