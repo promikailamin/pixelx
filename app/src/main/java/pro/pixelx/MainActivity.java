@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Suggestions.load(this);
+        AiPlugin.preload(this);
         File root = new File(getFilesDir(), "projects");
         //noinspection ResultOfMethodCallIgnored
         root.mkdirs();
