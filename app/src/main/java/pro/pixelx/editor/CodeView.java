@@ -480,6 +480,23 @@ public class CodeView extends View {
 
     public void insert(String t) { type(t); suggest(); }
 
+    /** What PixelX AI is told about this file. */
+    public String aiFacts() { return index.aiFacts(lines, file); }
+
+    public String lineText(int at) { return at >= 0 && at < lines.size() ? lines.get(at) : ""; }
+
+    /** Puts other text on a line, as one step that undo takes back. */
+    public void replaceLine(int at, String text) {
+        if (at < 0 || at >= lines.size()) return;
+        AiPlugin.stop();
+        sel = false;
+        composing = 0;
+        row = at;
+        col = lines.get(at).length();
+        replace(col, 0, text);
+        invalidate();
+    }
+
     /** Picks up changed settings. */
     public void applySettings() {
         setSize(settings.textSize() * dp);
@@ -522,7 +539,7 @@ public class CodeView extends View {
         StringBuilder prefix = new StringBuilder();
         for (int i = 0; i < at; i++) prefix.append(lines.get(i)).append('\n');
         prefix.append(head);
-        String facts = index.layoutFacts(getText());
+        String facts = index.aiFacts(lines, file);
         AiPlugin.complete(getContext(), facts, prefix.toString(), added -> {
             // typing or moving since then means the answer is for another place
             if (row != at || at >= lines.size() || col != head.length() || hasSel()
