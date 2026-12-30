@@ -280,6 +280,14 @@ final class ProjectIndex {
 
     /** Read again after a moment, so a layout or string added elsewhere shows up. */
     /** For PixelX AI: one line per layout the code uses, "// layout name: Type id=x, ...". */
+    /** The class of android.jar or a library that a simple name most likely means, or null. */
+    String importFor(String name) {
+        AndroidIndex android = AndroidIndex.get();
+        String full = android == null ? null
+                : android.resolve(name, Collections.emptyMap(), Collections.emptyList(), androidx);
+        return full == null || full.indexOf('.') < 0 ? null : full;
+    }
+
     private Map<String, List<String>> classes;
     private Object classesOf;
     private String classesWithout;

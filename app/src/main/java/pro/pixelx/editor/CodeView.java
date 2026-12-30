@@ -45,6 +45,7 @@ public class CodeView extends View {
     private boolean onGhost;
     private final android.graphics.RectF ghostArea = new android.graphics.RectF();
     private final Runnable guess = this::guess;
+    private boolean typed;          // the cursor is where it is because of an edit, not a tap
     private Settings settings;
     private boolean onPopup;
     private int[] pair;            // {openRow, openCol, closeRow, closeCol}
@@ -259,7 +260,7 @@ public class CodeView extends View {
         analyze();
         sy = Math.max(0, row * lh() - getHeight() / 3f);
         reveal();
-        notifyChanged();
+        typed = false; notifyChanged();
     }
 
     @Override public void computeScroll() {
@@ -313,7 +314,7 @@ public class CodeView extends View {
                     clamp();
                     int[] t = target(tx, ty);
                     row = t[0]; col = t[1];
-                    notifyChanged();
+                    typed = false; notifyChanged();
                 } else {
                     dragX = Math.max(gutter(), Math.min(getWidth() - 1, tx));
                     dragY = Math.max(0, Math.min(getHeight() - 1, ty));
@@ -326,7 +327,7 @@ public class CodeView extends View {
                 if (moved && !picking) {
                     int[] t = target(dragX, dragY);
                     row = t[0]; col = t[1]; composing = 0; sel = false;
-                    notifyChanged();
+                    typed = false; notifyChanged();
                 }
                 requestFocus();
                 InputMethodManager im = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -367,7 +368,7 @@ public class CodeView extends View {
         composing = 0;
         im.restartInput(this);
         im.showSoftInput(this, 0);
-        notifyChanged();
+        typed = false; notifyChanged();
     }
 
     private void notifyChanged() {
@@ -440,6 +441,7 @@ public class CodeView extends View {
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { if (!dragging) reveal(); }
 
     private void save() {
+        typed = true;
         if (undo.size() >= 100) undo.removeFirst();
         undo.addLast(new Object[]{getText(), row, col});
         redo.clear();
@@ -483,6 +485,16 @@ public class CodeView extends View {
     /** What PixelX AI is told about this file. */
     public String aiFacts() { return index.aiFacts(lines, file); }
 
+    /** The class a simple name most likely means, or null. */
+    public String importFor(String name) { return index.importFor(name); }
+
+    /** Adds import lines, as one step that undo takes back. */
+    public void addImports(java.util.Collection<String> names) {
+        save();
+        for (String full : names) addImport(full);
+        edited();
+    }
+
     public String lineText(int at) { return at >= 0 && at < lines.size() ? lines.get(at) : ""; }
 
     /** Puts other text on a line, as one step that undo takes back. */
@@ -518,6 +530,10 @@ public class CodeView extends View {
                 || hasSel() || !closersOnly(lines.get(row).substring(col))
                 || ConnectorEngine.at(lines, row, col, lang).inText()) return;
         String head = lines.get(row).substring(0, col);
+        String before = head.trim();
+        // Where the cursor was only placed, there is something to finish only on an unfinished line.
+        if (!typed && (before.isEmpty() || before.endsWith(";") || before.endsWith("{") || before.endsWith("}"))) return;
+        if (before.isEmpty() && outsideClasses()) return;
         try {
             String added = new LineCompleter(index.corpus(file), index.resources()).complete(lines, row, head);
             if (added != null) {
@@ -530,6 +546,17 @@ public class CodeView extends View {
             android.util.Log.e("PixelX", "Could not complete the line", e);
         }
         invalidate();
+    }
+
+    /** True when no brace is open above the cursor's line, as after a file's last class. */
+    private boolean outsideClasses() {
+        int depth = 0, state = 0;
+        for (int i = 0; i < row; i++) {
+            ConnectorEngine.Lex lex = new ConnectorEngine.Lex(lines.get(i), state, lang);
+            state = lex.state;
+            for (char c : lex.code) depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+        }
+        return depth <= 0;
     }
 
     private void askModel(String head, String byRules) {

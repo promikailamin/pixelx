@@ -32,6 +32,11 @@ import codeformatter.CodeFormatter;
 import pro.pixelx.Builder;
 import pro.pixelx.ProjectCheck;
 import pro.pixelx.Settings;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.analysis.Analyzer;
 import pro.pixelx.analysis.Problem;
@@ -271,11 +276,37 @@ public final class EditorActivity extends Activity {
         message.setVisibility(out.length() == 0 ? View.GONE : View.VISIBLE);
         message.setText(out);
         message.setTextColor(error ? 0xFFFF6B6B : 0xFFFFC107);
+        // A class that is only missing its import needs no model.
+        Set<String> imports = error && file != null && file.getName().endsWith(".java")
+                ? missingImports() : Collections.emptySet();
+        if (!imports.isEmpty()) {
+            message.setText(out.append("\nTap to add ").append(imports.size() == 1 ? "the import" : imports.size() + " imports"));
+            message.setOnClickListener(v -> tab.view.addImports(imports));
+            message.setClickable(true);
+            return;
+        }
         boolean fixable = error && file != null && file.getName().endsWith(".java") && settings.ai()
                 && AiPlugin.fixes(this);
         if (fixable) message.setText(out.append("\nTap to fix with AI"));
         message.setOnClickListener(fixable ? v -> fix() : null);
         message.setClickable(fixable);
+    }
+
+    private static final Pattern UNRESOLVED = Pattern.compile("^([A-Z]\\w*) cannot be resolved");
+
+    /** Every class the file names without importing it, if the cursor's line is one of those places. */
+    private Set<String> missingImports() {
+        Set<String> all = new LinkedHashSet<>();
+        boolean here = false;
+        for (Problem p : tab.problems) {
+            Matcher m = UNRESOLVED.matcher(p.message);
+            if (!p.error || !m.find()) continue;
+            String full = tab.view.importFor(m.group(1));
+            if (full == null || full.startsWith("java.lang.")) continue;
+            all.add(full);
+            here |= p.line - 1 == tab.view.line();
+        }
+        return here ? all : Collections.emptySet();
     }
 
     /** Asks PixelX AI for the marked line again, and offers only what the checker accepts. */
