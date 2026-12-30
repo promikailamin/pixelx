@@ -50,7 +50,6 @@
     <string name="coordinate_hint">group:name:version</string>
     <string name="no_downloads">Nothing downloaded yet.</string>
     <string name="no_libraries">No libraries downloaded yet.</string>
-    <string name="plugin_about">PixelX NDK: builds C/C++ in a project\'s jni folder.</string>
     <string name="copy_over">Copy -&gt;</string>
     <string name="move_over">Move -&gt;</string>
     <string name="rename">Rename</string>
