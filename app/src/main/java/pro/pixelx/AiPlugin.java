@@ -46,6 +46,23 @@ public final class AiPlugin {
         return info(context) != null;
     }
 
+    /**
+     * Loads the model in the background, so that the first suggestion does not wait for it. One
+     * throwaway run also lets the runtime compile the model's loops before they are needed.
+     */
+    static void preload(Context context) {
+        Context app = context.getApplicationContext();
+        THREAD.execute(() -> {
+            try {
+                if (engine != null || !new Settings(app).ai() || !load(app)) return;
+                // A certainty above 1 is never reached: the text is read, nothing is written.
+                complete.invoke(engine, "", "public class Main {\n    private int count;\n    ", 80, 3f, null);
+            } catch (Exception | OutOfMemoryError | LinkageError e) {     // never worth a crash
+                Log.e("PixelX", "PixelX AI failed to load", e);
+            }
+        });
+    }
+
     /** Frees the model, after the plugin was turned off. */
     static void unload() {
         stop();
