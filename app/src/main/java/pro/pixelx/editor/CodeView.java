@@ -83,7 +83,8 @@ public class CodeView extends View {
                 scroller.fling((int) sx, (int) sy, (int) -vx, (int) -vy, 0, (int) maxX(), 0, (int) maxY());
                 postInvalidateOnAnimation(); return true;
             }
-            @Override public boolean onSingleTapUp(MotionEvent e) { tap(e.getX(), e.getY()); return true; }\n            @Override public void onLongPress(MotionEvent e) {
+            @Override public boolean onSingleTapUp(MotionEvent e) { tap(e.getX(), e.getY()); return true; }
+            @Override public void onLongPress(MotionEvent e) {
                 requestFocus();
                 buzz(HapticFeedbackConstants.LONG_PRESS);
                 closeMenu();
@@ -250,7 +251,9 @@ public class CodeView extends View {
         invalidate();
     }
 
-    public int line() { return row; }\n\n    /** True while the cursor's line is being written and is not finished yet. */
+    public int line() { return row; }
+
+    /** True while the cursor's line is being written and is not finished yet. */
     public boolean typing() {
         String s = lines.get(row).trim();
         return typed && !s.isEmpty() && !s.endsWith(";") && !s.endsWith("{") && !s.endsWith("}");
