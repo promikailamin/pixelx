@@ -16,6 +16,8 @@ public final class Analyzer {
     public static final class Context {
         /** A folder the checks may write into. */
         public File temp;
+        /** The language level the build compiles with. */
+        public String java_version = "14";
         public List<File> classpath = new ArrayList<>(), source_dirs = new ArrayList<>();
         /** True when R.java from a build is among the sources. */
         public boolean generated;

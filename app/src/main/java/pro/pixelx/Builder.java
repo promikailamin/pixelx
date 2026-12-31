@@ -240,8 +240,7 @@ public final class Builder {
         AssetManager assets = context.getAssets();
 
         File android_jar = android_jar(context, log);
-        File lambda_stubs = new File(root, "core-lambda-stubs.jar");
-        copy_asset(assets, "core-lambda-stubs.jar", lambda_stubs);
+        File lambda_stubs = lambda_stubs(context);
         File key = new File(root, "testkey.pk8");
         File cert = new File(root, "testkey.x509.pem");
         copy_asset(assets, "key/testkey.pk8", key);
@@ -308,6 +307,14 @@ public final class Builder {
     }
 
     /** android.jar as a file, extracted from the APK on first use. Also used by code completion. */
+    /** What javac needs to compile lambdas against android.jar. */
+    public static synchronized File lambda_stubs(Context context) throws IOException {
+        File jar = new File(context.getFilesDir(), "core-lambda-stubs.jar");
+        // Not rewritten on every check: a build may be reading it.
+        if (!jar.isFile()) copy_asset(context.getAssets(), "core-lambda-stubs.jar", jar);
+        return jar;
+    }
+
     public static synchronized File android_jar(Context context, Logger log) throws Exception {
         File jar = new File(context.getFilesDir(), "android.jar");
         long app_updated = context.getPackageManager()
