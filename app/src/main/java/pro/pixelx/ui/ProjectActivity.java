@@ -12,6 +12,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.FileObserver;
@@ -483,12 +485,18 @@ public final class ProjectActivity extends Activity {
         Pane(ListView list, File dir) {
             this.list = list;
             this.dir = dir;
+            list.setSelector(android.R.color.transparent);
             list.setAdapter(this);
             list.setOnTouchListener((v, e) -> {
                 if (e.getActionMasked() == MotionEvent.ACTION_DOWN && active != this) activate(this);
                 return false;
             });
             list.setOnItemClickListener((parent, v, position, id) -> {
+                // Speed up the row's ripple fade-out after a tap.
+                if (v != null && v.getForeground() instanceof RippleDrawable) {
+                    Drawable fg = v.getForeground();
+                    v.postDelayed(fg::jumpToCurrentState, 120);
+                }
                 File file = entries.get(position);
                 if (file != null && !selected.isEmpty()) toggle(file);
                 else open(file);
@@ -596,12 +604,41 @@ public final class ProjectActivity extends Activity {
         }
 
         private void show(File next) {
+            File previous = dir;
             selected.clear();
             dir = next;
             load();
-            list.setSelection(0);
+            if (previous != null && next.equals(previous.getParentFile())) {
+                pulse(previous);
+            } else {
+                list.setSelection(0);
+            }
             activate(this);
             watch();
+        }
+
+        /** Briefly ripples the folder row we just navigated back from. */
+        private void pulse(File target) {
+            int index = entries.indexOf(target);
+            if (index < 0) {
+                list.setSelection(0);
+                return;
+            }
+            list.setSelection(index);
+            list.post(() -> {
+                int first = list.getFirstVisiblePosition();
+                int last = list.getLastVisiblePosition();
+                if (index < first || index > last) return;
+                View row = list.getChildAt(index - first);
+                if (row == null || !(row.getForeground() instanceof RippleDrawable)) return;
+                RippleDrawable ripple = (RippleDrawable) row.getForeground();
+                ripple.setHotspot(row.getWidth() / 2f, row.getHeight() / 2f);
+                ripple.setState(new int[]{android.R.attr.state_pressed, android.R.attr.state_enabled});
+                row.postDelayed(() -> {
+                    ripple.setState(new int[0]);
+                    ripple.jumpToCurrentState();
+                }, 120);
+            });
         }
 
         void go(File next) {
@@ -642,6 +679,7 @@ public final class ProjectActivity extends Activity {
             row.setTranslationX(0);
             row.setAlpha(1f);
             row.setBackgroundColor(file != null && selected.contains(file) ? ui.color(R.color.selected) : 0);
+            if (row.getForeground() != null) row.getForeground().jumpToCurrentState();
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
             if (!folder && isImage(file.getName())) {

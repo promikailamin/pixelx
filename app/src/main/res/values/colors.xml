@@ -12,6 +12,7 @@
     <color name="accent">#FF4C8DFF</color>
     <color name="danger">#FFFF6B6B</color>
     <color name="ripple">#33FFFFFF</color>
+    <color name="ripple_file">#1AFFFFFF</color>
     <color name="scrim">#99000000</color>
     <color name="switch_off">#FF505055</color>
     <color name="white">#FFFFFFFF</color>
