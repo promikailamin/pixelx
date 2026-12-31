@@ -7,7 +7,7 @@
         android:layout_gravity="bottom"
         android:visibility="invisible">
 
-        <LinearLayout android:id="@+id/sheet" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+        <pro.pixelx.ui.SheetPanel android:id="@+id/sheet" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
             android:padding="@dimen/sheet_padding" android:background="@drawable/bg_sheet"
             android:clickable="true">
 
@@ -15,6 +15,6 @@
                 android:textSize="19sp" android:fontFamily="sans-serif-medium" />
 
             <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="wrap_content" />
-        </LinearLayout>
+        </pro.pixelx.ui.SheetPanel>
     </FrameLayout>
 </FrameLayout>

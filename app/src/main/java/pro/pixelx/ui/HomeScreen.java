@@ -46,7 +46,6 @@ public final class HomeScreen {
 
         view = ui.inflate(R.layout.screen_home);
         view.findViewById(R.id.plugins).setOnClickListener(v -> PluginsSheet.show(ui));
-        view.findViewById(R.id.libraries).setOnClickListener(v -> LibrariesSheet.show(ui));
         view.findViewById(R.id.settings).setOnClickListener(v -> activity.startActivity(
                 new android.content.Intent(activity, SettingsActivity.class)));
         view.findViewById(R.id.add).setOnClickListener(v -> newProject());

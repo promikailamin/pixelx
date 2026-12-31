@@ -25,6 +25,7 @@ public class SettingsActivity extends Activity {
         settings = new Settings(this);
         list = findViewById(R.id.list);
         findViewById(R.id.close).setOnClickListener(v -> finish());
+        findViewById(R.id.libraries).setOnClickListener(v -> LibrariesSheet.show(ui));
     }
 
     @Override

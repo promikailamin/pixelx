@@ -61,11 +61,11 @@ final class Ui {
         return panel(R.layout.sheet, title, content, R.anim.sheet_in, R.anim.sheet_out);
     }
 
-    /** A bottom sheet that is four fifths of the screen high, with the content filling it. */
+    /** A bottom sheet that is nine tenths of the screen high, with the content filling it. */
     Dialog tallSheet(String title, View content) {
         SheetDialog d = panel(R.layout.sheet, title, content, R.anim.sheet_in, R.anim.sheet_out);
         View sheet = d.findViewById(R.id.sheet);
-        sheet.getLayoutParams().height = context.getResources().getDisplayMetrics().heightPixels * 4 / 5;
+        sheet.getLayoutParams().height = context.getResources().getDisplayMetrics().heightPixels * 9 / 10;
         View frame = d.findViewById(R.id.content);
         LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) frame.getLayoutParams();
         p.height = 0;
@@ -94,6 +94,13 @@ final class Ui {
         scrim.setOnClickListener(v -> {
             if (!d.locked) d.dismiss();
         });
+        if (layout == R.layout.sheet) {
+            SheetPanel sheetPanel = root.findViewById(R.id.sheet);
+            sheetPanel.scrim = scrim;
+            sheetPanel.onClose = () -> {
+                if (!d.locked) d.dismiss();
+            };
+        }
 
         d.scrim = scrim;
         d.holder = holder;
@@ -128,10 +135,14 @@ final class Ui {
         return d;
     }
 
-    /** Keeps a sheet open against the back button and taps beside it, or lets it go again. */
+    /** Keeps a sheet open against the back button, taps beside it, and sliding, or lets it go again. */
     static void lock(Dialog d, boolean locked) {
         ((SheetDialog) d).locked = locked;
         d.setCancelable(!locked);
+        View sheet = d.findViewById(R.id.sheet);
+        if (sheet instanceof SheetPanel) {
+            ((SheetPanel) sheet).setLocked(locked);
+        }
     }
 
     /** Slides down before removing the dialog window; the scrim fades at the same time. */
