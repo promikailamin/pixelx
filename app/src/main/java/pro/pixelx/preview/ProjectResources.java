@@ -7,19 +7,22 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.RotateDrawable;
+import android.graphics.drawable.ScaleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
+import android.view.Gravity;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserFactory;
@@ -39,8 +42,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Resolves a project's own resources (strings, colors, dimens, styles, drawables, mipmaps, menus,
- * layouts) directly from its res/ directory without building the APK.
+ * Resolves a project's own resources (strings, plurals, arrays, colors, color state lists, dimens,
+ * bools, integers, styles, system bar colors, drawables, mipmaps, menus, layouts) directly from its
+ * res/ directory without building the APK.
  */
 final class ProjectResources {
     static final class StyleDef {
@@ -60,6 +64,8 @@ final class ProjectResources {
     private final DisplayMetrics metrics;
 
     final Map<String, String> strings = new HashMap<>();
+    final Map<String, Map<String, String>> plurals = new HashMap<>();
+    final Map<String, List<String>> stringArrays = new HashMap<>();
     final Map<String, String> colors = new HashMap<>();
     final Map<String, String> dimens = new HashMap<>();
     final Map<String, String> bools = new HashMap<>();
@@ -145,6 +151,7 @@ final class ProjectResources {
         if (fileName.startsWith(".")) return null;
         int dot = fileName.indexOf('.');
         String n = dot < 0 ? fileName : fileName.substring(0, dot);
+        if (n.endsWith(".9")) n = n.substring(0, n.length() - 2);
         return n.replace('.', '_');
     }
 
@@ -152,8 +159,9 @@ final class ProjectResources {
         try (FileInputStream in = new FileInputStream(file)) {
             XmlPullParser p = newParser(in);
             int ev = p.getEventType();
-            String activeStyle = null;
             StyleDef styleDef = null;
+            Map<String, String> pluralMap = null;
+            List<String> arrayList = null;
             while (ev != XmlPullParser.END_DOCUMENT) {
                 if (ev == XmlPullParser.START_TAG) {
                     String tag = p.getName();
@@ -173,8 +181,23 @@ final class ProjectResources {
                     } else if ("integer".equals(tag) && name != null) {
                         String val = readInnerText(p).trim();
                         if (defaultBucket || !integers.containsKey(name)) integers.put(name, val);
+                    } else if ("plurals".equals(tag) && name != null) {
+                        pluralMap = plurals.computeIfAbsent(name, k -> new HashMap<>());
+                    } else if ("string-array".equals(tag) && name != null) {
+                        if (defaultBucket || !stringArrays.containsKey(name)) {
+                            arrayList = new ArrayList<>();
+                            stringArrays.put(name, arrayList);
+                        } else {
+                            arrayList = null;
+                        }
+                    } else if ("integer-array".equals(tag) && name != null) {
+                        if (defaultBucket || !stringArrays.containsKey(name)) {
+                            arrayList = new ArrayList<>();
+                            stringArrays.put(name, arrayList);
+                        } else {
+                            arrayList = null;
+                        }
                     } else if ("style".equals(tag) && name != null) {
-                        activeStyle = name;
                         styleDef = styles.computeIfAbsent(name, k -> new StyleDef());
                         String parent = p.getAttributeValue(null, "parent");
                         if (parent != null && !parent.isEmpty()) {
@@ -182,19 +205,33 @@ final class ProjectResources {
                         } else if (name.contains(".")) {
                             styleDef.parent = name.substring(0, name.lastIndexOf('.'));
                         }
-                    } else if ("item".equals(tag) && styleDef != null && name != null) {
-                        String val = readInnerText(p).trim();
-                        if (defaultBucket || !styleDef.items.containsKey(name)) styleDef.items.put(name, val);
-                    } else if ("item".equals(tag) && styleDef == null && name != null) {
-                        String type = p.getAttributeValue(null, "type");
-                        String val = readInnerText(p).trim();
-                        if ("color".equals(type) && (defaultBucket || !colors.containsKey(name))) colors.put(name, val);
-                        else if ("dimen".equals(type) && (defaultBucket || !dimens.containsKey(name))) dimens.put(name, val);
-                        else if ("string".equals(type) && (defaultBucket || !strings.containsKey(name))) strings.put(name, unescapeString(val));
+                    } else if ("item".equals(tag)) {
+                        if (styleDef != null && name != null) {
+                            String val = readInnerText(p).trim();
+                            if (defaultBucket || !styleDef.items.containsKey(name)) styleDef.items.put(name, val);
+                        } else if (pluralMap != null) {
+                            String qty = p.getAttributeValue(null, "quantity");
+                            String val = unescapeString(readInnerText(p));
+                            if (qty != null && (defaultBucket || !pluralMap.containsKey(qty))) {
+                                pluralMap.put(qty, val);
+                            }
+                        } else if (arrayList != null) {
+                            arrayList.add(unescapeString(readInnerText(p)));
+                        } else if (name != null) {
+                            String type = p.getAttributeValue(null, "type");
+                            String val = readInnerText(p).trim();
+                            if ("color".equals(type) && (defaultBucket || !colors.containsKey(name))) colors.put(name, val);
+                            else if ("dimen".equals(type) && (defaultBucket || !dimens.containsKey(name))) dimens.put(name, val);
+                            else if ("string".equals(type) && (defaultBucket || !strings.containsKey(name))) strings.put(name, unescapeString(val));
+                            else if ("bool".equals(type) && (defaultBucket || !bools.containsKey(name))) bools.put(name, val);
+                            else if ("integer".equals(type) && (defaultBucket || !integers.containsKey(name))) integers.put(name, val);
+                        }
                     }
-                } else if (ev == XmlPullParser.END_TAG && "style".equals(p.getName())) {
-                    activeStyle = null;
-                    styleDef = null;
+                } else if (ev == XmlPullParser.END_TAG) {
+                    String tag = p.getName();
+                    if ("style".equals(tag)) styleDef = null;
+                    else if ("plurals".equals(tag)) pluralMap = null;
+                    else if ("string-array".equals(tag) || "integer-array".equals(tag)) arrayList = null;
                 }
                 ev = p.next();
             }
@@ -211,26 +248,22 @@ final class ProjectResources {
             } catch (Throwable ignored) {}
         }
         String check = appTheme != null ? appTheme : "";
+        String lower;
         if (check.startsWith("@style/")) {
-            String name = check.substring(7);
-            String chain = styleChain(name);
-            if (chain.toLowerCase(Locale.ROOT).contains("light")) darkTheme = false;
-            else if (chain.toLowerCase(Locale.ROOT).contains("dark") || chain.toLowerCase(Locale.ROOT).contains("black")) darkTheme = true;
-            else if (chain.toLowerCase(Locale.ROOT).contains("daynight")) darkTheme = false;
-            else darkTheme = false;
-        } else if (check.toLowerCase(Locale.ROOT).contains("light")) {
-            darkTheme = false;
-        } else if (check.toLowerCase(Locale.ROOT).contains("dark") || check.toLowerCase(Locale.ROOT).contains("black")) {
-            darkTheme = true;
-        } else if (!check.isEmpty()) {
-            darkTheme = check.contains("DeviceDefault") && !check.contains("Light");
+            lower = styleChain(check.substring(7)).toLowerCase(Locale.ROOT);
+        } else {
+            lower = check.toLowerCase(Locale.ROOT);
         }
+        if (lower.contains("light") || lower.contains("daynight")) darkTheme = false;
+        else if (lower.contains("dark") || lower.contains("black") || lower.contains("night")) darkTheme = true;
+        else if (lower.contains("material3") || lower.contains("materialcomponents") || lower.contains("appcompat")) darkTheme = false;
+        else darkTheme = lower.contains("devicedefault");
     }
 
     private String styleChain(String name) {
         StringBuilder sb = new StringBuilder();
         String cur = name;
-        for (int i = 0; i < 12 && cur != null; i++) {
+        for (int i = 0; i < 16 && cur != null; i++) {
             sb.append(cur).append(' ');
             StyleDef def = styles.get(stripStylePrefix(cur));
             if (def == null) break;
@@ -282,29 +315,43 @@ final class ProjectResources {
                 if (v != null) return v;
             }
         }
-        // Fallback defaults for common Material / AppCompat / Android attributes.
         switch (attr) {
             case "colorPrimary":
             case "android:colorPrimary":
-                return darkTheme ? "#FF6200EE" : "#FF6200EE";
+                return "#FF6200EE";
             case "colorPrimaryVariant":
             case "colorPrimaryDark":
             case "android:colorPrimaryDark":
                 return "#FF3700B3";
+            case "colorOnPrimary":
+                return "#FFFFFFFF";
             case "colorSecondary":
             case "colorAccent":
             case "android:colorAccent":
                 return "#FF03DAC5";
+            case "colorOnSecondary":
+                return "#FF000000";
             case "colorSurface":
+            case "colorSurfaceContainer":
                 return darkTheme ? "#FF1E1E1E" : "#FFFFFFFF";
+            case "colorSurfaceVariant":
+                return darkTheme ? "#FF2B2B2B" : "#FFE7E0EC";
             case "colorOnSurface":
             case "android:textColorPrimary":
                 return darkTheme ? "#FFFFFFFF" : "#FF1F1F1F";
+            case "colorOnSurfaceVariant":
             case "android:textColorSecondary":
                 return darkTheme ? "#FFB0B0B0" : "#FF666666";
+            case "colorError":
+            case "android:colorError":
+                return darkTheme ? "#FFCF6679" : "#FFB00020";
             case "android:windowBackground":
             case "colorBackground":
                 return darkTheme ? "#FF121212" : "#FFFAFAFA";
+            case "android:statusBarColor":
+                return darkTheme ? "#FF121212" : "#FF3700B3";
+            case "android:navigationBarColor":
+                return darkTheme ? "#FF121212" : "#FFFFFFFF";
             case "actionBarSize":
             case "android:actionBarSize":
                 return "56dp";
@@ -319,8 +366,7 @@ final class ProjectResources {
     }
 
     int windowBackgroundColor() {
-        String raw = resolveAttr("?android:attr/windowBackground");
-        Integer c = resolveColor(raw);
+        Integer c = resolveColor(resolveAttr("?android:attr/windowBackground"));
         if (c != null) return c;
         return darkTheme ? 0xFF121212 : 0xFFFAFAFA;
     }
@@ -330,11 +376,26 @@ final class ProjectResources {
         return c != null ? c : 0xFF6200EE;
     }
 
+    int onPrimaryColor() {
+        Integer c = resolveColor(resolveAttr("?attr/colorOnPrimary"));
+        return c != null ? c : (isLightColor(primaryColor()) ? 0xFF000000 : 0xFFFFFFFF);
+    }
+
     int accentColor() {
         Integer c = resolveColor(resolveAttr("?attr/colorAccent"));
         if (c != null) return c;
         c = resolveColor(resolveAttr("?attr/colorSecondary"));
         return c != null ? c : 0xFF03DAC5;
+    }
+
+    int surfaceColor() {
+        Integer c = resolveColor(resolveAttr("?attr/colorSurface"));
+        return c != null ? c : (darkTheme ? 0xFF1E1E1E : 0xFFFFFFFF);
+    }
+
+    int errorColor() {
+        Integer c = resolveColor(resolveAttr("?attr/colorError"));
+        return c != null ? c : (darkTheme ? 0xFFCF6679 : 0xFFB00020);
     }
 
     int textPrimaryColor() {
@@ -347,6 +408,55 @@ final class ProjectResources {
         return c != null ? c : (darkTheme ? 0xFFAAAAAA : 0xFF666666);
     }
 
+    int statusBarColor() {
+        if (appTheme != null) {
+            Integer c = resolveColor(styleItem(appTheme, "android:statusBarColor"));
+            if (c != null) return c;
+            c = resolveColor(styleItem(appTheme, "colorPrimaryDark"));
+            if (c != null) return c;
+            c = resolveColor(styleItem(appTheme, "android:colorPrimaryDark"));
+            if (c != null) return c;
+            c = resolveColor(styleItem(appTheme, "colorPrimaryVariant"));
+            if (c != null) return c;
+            c = resolveColor(styleItem(appTheme, "colorPrimary"));
+            if (c != null) return c;
+        }
+        return darkTheme ? 0xFF121212 : 0xFF3700B3;
+    }
+
+    int navigationBarColor() {
+        if (appTheme != null) {
+            Integer c = resolveColor(styleItem(appTheme, "android:navigationBarColor"));
+            if (c != null) return c;
+        }
+        return windowBackgroundColor();
+    }
+
+    boolean lightStatusBar() {
+        if (appTheme != null) {
+            Boolean b = resolveBool(styleItem(appTheme, "android:windowLightStatusBar"));
+            if (b != null) return b;
+        }
+        return isLightColor(statusBarColor());
+    }
+
+    boolean lightNavigationBar() {
+        if (appTheme != null) {
+            Boolean b = resolveBool(styleItem(appTheme, "android:windowLightNavigationBar"));
+            if (b != null) return b;
+        }
+        return isLightColor(navigationBarColor());
+    }
+
+    static boolean isLightColor(int color) {
+        if (Color.alpha(color) < 128) return false;
+        double r = Color.red(color) / 255.0;
+        double g = Color.green(color) / 255.0;
+        double b = Color.blue(color) / 255.0;
+        double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return lum > 0.55;
+    }
+
     String resolveString(String val) {
         return resolveString(val, 0);
     }
@@ -355,14 +465,29 @@ final class ProjectResources {
         if (val == null || depth > 8) return val;
         if (val.startsWith("?")) return resolveString(resolveAttr(val), depth + 1);
         if (val.startsWith("@string/")) {
-            String key = val.substring(8);
-            String found = strings.get(key);
+            String found = strings.get(val.substring(8));
             if (found != null) return resolveString(found, depth + 1);
+        } else if (val.startsWith("@plurals/")) {
+            Map<String, String> p = plurals.get(val.substring(9));
+            if (p != null) {
+                String v = p.get("other");
+                if (v == null) v = p.get("one");
+                if (v == null && !p.isEmpty()) v = p.values().iterator().next();
+                if (v != null) return resolveString(v, depth + 1);
+            }
         } else if (val.startsWith("@android:string/")) {
             int id = systemResId(val.substring(16), "string");
             if (id != 0) return context.getResources().getString(id);
         }
         return unescapeString(val);
+    }
+
+    List<String> resolveStringArray(String val) {
+        if (val == null) return null;
+        if (val.startsWith("@array/")) {
+            return stringArrays.get(val.substring(7));
+        }
+        return null;
     }
 
     Integer resolveColor(String val) {
@@ -402,6 +527,54 @@ final class ProjectResources {
             }
         }
         return null;
+    }
+
+    ColorStateList resolveColorStateList(String val) {
+        if (val == null || val.isEmpty()) return null;
+        if (val.startsWith("@color/")) {
+            File csl = colorLists.get(val.substring(7));
+            if (csl != null && csl.isFile()) {
+                ColorStateList parsed = parseColorStateList(csl);
+                if (parsed != null) return parsed;
+            }
+        }
+        Integer c = resolveColor(val);
+        return c != null ? ColorStateList.valueOf(c) : null;
+    }
+
+    private ColorStateList parseColorStateList(File file) {
+        try (FileInputStream in = new FileInputStream(file)) {
+            XmlPullParser p = newParser(in);
+            int ev = p.getEventType();
+            List<int[]> states = new ArrayList<>();
+            List<Integer> cols = new ArrayList<>();
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG && "item".equals(p.getName())) {
+                    Integer c = resolveColor(attr(p, "color"));
+                    if (c != null) {
+                        List<Integer> st = new ArrayList<>();
+                        if ("true".equals(attr(p, "state_pressed"))) st.add(android.R.attr.state_pressed);
+                        if ("false".equals(attr(p, "state_pressed"))) st.add(-android.R.attr.state_pressed);
+                        if ("true".equals(attr(p, "state_checked"))) st.add(android.R.attr.state_checked);
+                        if ("false".equals(attr(p, "state_checked"))) st.add(-android.R.attr.state_checked);
+                        if ("true".equals(attr(p, "state_selected"))) st.add(android.R.attr.state_selected);
+                        if ("false".equals(attr(p, "state_enabled"))) st.add(-android.R.attr.state_enabled);
+                        if ("true".equals(attr(p, "state_focused"))) st.add(android.R.attr.state_focused);
+                        int[] arr = new int[st.size()];
+                        for (int i = 0; i < st.size(); i++) arr[i] = st.get(i);
+                        states.add(arr);
+                        cols.add(c);
+                    }
+                }
+                ev = p.next();
+            }
+            if (cols.isEmpty()) return null;
+            int[] colorArr = new int[cols.size()];
+            for (int i = 0; i < cols.size(); i++) colorArr[i] = cols.get(i);
+            return new ColorStateList(states.toArray(new int[0][]), colorArr);
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     private Integer parseColorStateListDefault(File file) {
@@ -558,30 +731,80 @@ final class ProjectResources {
             int ev = p.getEventType();
             while (ev != XmlPullParser.START_TAG && ev != XmlPullParser.END_DOCUMENT) ev = p.next();
             if (ev != XmlPullParser.START_TAG) return null;
-            String root = p.getName();
-            switch (root) {
-                case "shape":
-                    return parseShape(p);
-                case "vector":
-                    return parseVector(p);
-                case "selector":
-                    return parseSelector(p, depth);
-                case "layer-list":
-                    return parseLayerList(p, depth);
-                case "ripple":
-                    return parseRipple(p, depth);
-                case "inset":
-                    return parseInset(p, depth);
-                case "color": {
-                    Integer c = resolveColor(attr(p, "color"));
-                    return c != null ? new ColorDrawable(c) : null;
-                }
-                default:
-                    return null;
-            }
+            return parseShapeOrNested(p, depth);
         } catch (Throwable e) {
             return null;
         }
+    }
+
+    private Drawable parseShapeOrNested(XmlPullParser p, int depth) throws Exception {
+        String tag = p.getName();
+        switch (tag) {
+            case "shape": return parseShape(p);
+            case "vector": return parseVector(p);
+            case "animated-vector": return resolveDrawable(attr(p, "drawable"), depth + 1);
+            case "selector": return parseSelector(p, depth);
+            case "layer-list":
+            case "transition": return parseLayerList(p, depth);
+            case "ripple": return parseRipple(p, depth);
+            case "inset": return parseInset(p, depth);
+            case "clip": return parseClip(p, depth);
+            case "rotate": return parseRotate(p, depth);
+            case "scale": return parseScale(p, depth);
+            case "bitmap": return resolveDrawable(attr(p, "src"), depth + 1);
+            case "adaptive-icon": return parseAdaptiveIcon(p, depth);
+            case "color": {
+                Integer c = resolveColor(attr(p, "color"));
+                return c != null ? new ColorDrawable(c) : null;
+            }
+            default: return null;
+        }
+    }
+
+    private Drawable parseAdaptiveIcon(XmlPullParser p, int depth) throws Exception {
+        List<Drawable> layers = new ArrayList<>();
+        int startDepth = p.getDepth();
+        int ev = p.next();
+        while (!(ev == XmlPullParser.END_TAG && p.getDepth() == startDepth) && ev != XmlPullParser.END_DOCUMENT) {
+            if (ev == XmlPullParser.START_TAG && ("background".equals(p.getName()) || "foreground".equals(p.getName()))) {
+                Drawable child = resolveDrawable(attr(p, "drawable"), depth + 1);
+                if (child == null) child = parseNestedDrawable(p, depth + 1);
+                if (child != null) layers.add(child);
+            }
+            ev = p.next();
+        }
+        if (layers.isEmpty()) return null;
+        return new LayerDrawable(layers.toArray(new Drawable[0]));
+    }
+
+    private Drawable parseClip(XmlPullParser p, int depth) throws Exception {
+        Drawable child = resolveDrawable(attr(p, "drawable"), depth + 1);
+        if (child == null) child = parseNestedDrawable(p, depth + 1);
+        if (child == null) return null;
+        ClipDrawable cd = new ClipDrawable(child, Gravity.START, ClipDrawable.HORIZONTAL);
+        cd.setLevel(10000);
+        return cd;
+    }
+
+    private Drawable parseRotate(XmlPullParser p, int depth) throws Exception {
+        Drawable child = resolveDrawable(attr(p, "drawable"), depth + 1);
+        float from = parseFloat(attr(p, "fromDegrees"), 0f);
+        if (child == null) child = parseNestedDrawable(p, depth + 1);
+        if (child == null) return null;
+        RotateDrawable rd = new RotateDrawable();
+        rd.setDrawable(child);
+        rd.setFromDegrees(from);
+        rd.setToDegrees(from);
+        return rd;
+    }
+
+    private Drawable parseScale(XmlPullParser p, int depth) throws Exception {
+        Drawable child = resolveDrawable(attr(p, "drawable"), depth + 1);
+        if (child == null) child = parseNestedDrawable(p, depth + 1);
+        if (child == null) return null;
+        ScaleDrawable sd = new ScaleDrawable(child, Gravity.CENTER, 1f, 1f);
+        sd.setLevel(10000);
+        return sd;
     }
 
     private GradientDrawable parseShape(XmlPullParser p) throws Exception {
@@ -603,7 +826,12 @@ final class ProjectResources {
                 } else if ("stroke".equals(tag)) {
                     Float w = resolveDimenPx(attr(p, "width"));
                     Integer c = resolveColor(attr(p, "color"));
-                    if (w != null && c != null) d.setStroke(Math.round(w), c);
+                    Float dw = resolveDimenPx(attr(p, "dashWidth"));
+                    Float dg = resolveDimenPx(attr(p, "dashGap"));
+                    if (w != null && c != null) {
+                        if (dw != null && dg != null && dw > 0) d.setStroke(Math.round(w), c, dw, dg);
+                        else d.setStroke(Math.round(w), c);
+                    }
                 } else if ("corners".equals(tag)) {
                     Float all = resolveDimenPx(attr(p, "radius"));
                     Float tl = resolveDimenPx(attr(p, "topLeftRadius"));
@@ -625,6 +853,14 @@ final class ProjectResources {
                     Integer end = resolveColor(attr(p, "endColor"));
                     if (start != null && end != null) {
                         d.setColors(center != null ? new int[]{start, center, end} : new int[]{start, end});
+                    }
+                    String type = attr(p, "type");
+                    if ("radial".equals(type)) {
+                        d.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+                        Float rr = resolveDimenPx(attr(p, "gradientRadius"));
+                        if (rr != null) d.setGradientRadius(rr);
+                    } else if ("sweep".equals(type)) {
+                        d.setGradientType(GradientDrawable.SWEEP_GRADIENT);
                     }
                     String angleStr = attr(p, "angle");
                     if (angleStr != null) {
@@ -722,7 +958,11 @@ final class ProjectResources {
     private Drawable parseInset(XmlPullParser p, int depth) throws Exception {
         Drawable child = resolveDrawable(attr(p, "drawable"), depth + 1);
         Float inset = resolveDimenPx(attr(p, "inset"));
-        int i = inset != null ? Math.round(inset) : 0;
+        Float iL = resolveDimenPx(attr(p, "insetLeft"));
+        Float iT = resolveDimenPx(attr(p, "insetTop"));
+        Float iR = resolveDimenPx(attr(p, "insetRight"));
+        Float iB = resolveDimenPx(attr(p, "insetBottom"));
+        int base = inset != null ? Math.round(inset) : 0;
         if (child == null) {
             int startDepth = p.getDepth();
             int ev = p.next();
@@ -734,7 +974,15 @@ final class ProjectResources {
                 ev = p.next();
             }
         }
-        return child != null ? new InsetDrawable(child, i) : null;
+        if (child == null) return null;
+        if (iL != null || iT != null || iR != null || iB != null) {
+            return new InsetDrawable(child,
+                    iL != null ? Math.round(iL) : base,
+                    iT != null ? Math.round(iT) : base,
+                    iR != null ? Math.round(iR) : base,
+                    iB != null ? Math.round(iB) : base);
+        }
+        return new InsetDrawable(child, base);
     }
 
     private Drawable parseNestedDrawable(XmlPullParser p, int depth) throws Exception {
@@ -747,17 +995,6 @@ final class ProjectResources {
             }
             ev = p.next();
         }
-        return null;
-    }
-
-    private Drawable parseShapeOrNested(XmlPullParser p, int depth) throws Exception {
-        String tag = p.getName();
-        if ("shape".equals(tag)) return parseShape(p);
-        if ("vector".equals(tag)) return parseVector(p);
-        if ("selector".equals(tag)) return parseSelector(p, depth);
-        if ("layer-list".equals(tag)) return parseLayerList(p, depth);
-        if ("ripple".equals(tag)) return parseRipple(p, depth);
-        if ("inset".equals(tag)) return parseInset(p, depth);
         return null;
     }
 
@@ -776,8 +1013,6 @@ final class ProjectResources {
         canvas.scale(bmpW / vpW, bmpH / vpH);
 
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        List<Matrix> stack = new ArrayList<>();
-        stack.add(new Matrix());
 
         int startDepth = p.getDepth();
         int ev = p.next();
@@ -889,6 +1124,14 @@ final class ProjectResources {
         f.setNamespaceAware(true);
         XmlPullParser p = f.newPullParser();
         p.setInput(new InputStreamReader(in, StandardCharsets.UTF_8));
+        return p;
+    }
+
+    static XmlPullParser newParser(String xml) throws Exception {
+        XmlPullParserFactory f = XmlPullParserFactory.newInstance();
+        f.setNamespaceAware(true);
+        XmlPullParser p = f.newPullParser();
+        p.setInput(new java.io.StringReader(xml));
         return p;
     }
 

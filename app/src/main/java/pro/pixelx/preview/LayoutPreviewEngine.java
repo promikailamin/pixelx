@@ -15,17 +15,26 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AbsoluteLayout;
+import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
 import android.widget.Button;
+import android.widget.CalendarView;
 import android.widget.CheckBox;
+import android.widget.CheckedTextView;
+import android.widget.Chronometer;
 import android.widget.CompoundButton;
+import android.widget.DatePicker;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
+import android.widget.ImageSwitcher;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.MultiAutoCompleteTextView;
+import android.widget.NumberPicker;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -39,16 +48,22 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TableLayout;
 import android.widget.TableRow;
+import android.widget.TextClock;
+import android.widget.TextSwitcher;
 import android.widget.TextView;
+import android.widget.TimePicker;
 import android.widget.ToggleButton;
 import android.widget.Toolbar;
 import android.widget.ViewFlipper;
 import android.widget.ViewSwitcher;
 
 import org.xmlpull.v1.XmlPullParser;
+import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -57,8 +72,9 @@ import java.util.Map;
 
 /**
  * Inflates a project's layout XML into live Android views using its own resources (drawables,
- * strings, colors, dimens, styles, menus, and included layouts). Supports standard widgets plus
- * AppCompat and Material components without bundling those libraries inside PixelX.
+ * strings, plurals, arrays, colors, dimens, styles, menus, and included layouts). Supports standard
+ * Android SDK widgets plus AndroidX and Material components without bundling those libraries inside
+ * PixelX. Third-party and custom views render a distinct unknown-view placeholder.
  */
 final class LayoutPreviewEngine {
     private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";
@@ -76,6 +92,7 @@ final class LayoutPreviewEngine {
     static final int TAG_SCROLLING = 0x7F0A0102;
     static final int TAG_ANCHOR = 0x7F0A0103;
     static final int TAG_ANCHOR_GRAVITY = 0x7F0A0104;
+    static final int TAG_UNKNOWN = 0x7F0A0105;
 
     private static final class PendingConstraint {
         final View view;
@@ -94,22 +111,71 @@ final class LayoutPreviewEngine {
         this.density = context.getResources().getDisplayMetrics().density;
     }
 
+    ProjectResources projectResources() {
+        return res;
+    }
+
     int backgroundColor() {
         return res.windowBackgroundColor();
     }
 
-    View inflate(File layoutFile) throws Exception {
+    View inflate(File layoutFile) throws PreviewException {
+        String xml;
+        try {
+            xml = new String(Files.readAllBytes(layoutFile.toPath()), StandardCharsets.UTF_8);
+        } catch (Throwable e) {
+            throw new PreviewException(layoutFile, -1, -1, "Unable to read layout file: " + e.getMessage(), null, e);
+        }
+
+        // Strict pre-validation pass so broken XML shows a dedicated error page instead of a glitched UI.
+        validateXml(layoutFile, xml);
+
         FrameLayout root = new FrameLayout(context);
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        try (FileInputStream in = new FileInputStream(layoutFile)) {
-            XmlPullParser p = ProjectResources.newParser(in);
+        try {
+            XmlPullParser p = ProjectResources.newParser(xml);
             int ev = p.getEventType();
             while (ev != XmlPullParser.START_TAG && ev != XmlPullParser.END_DOCUMENT) ev = p.next();
-            if (ev != XmlPullParser.START_TAG) throw new IllegalArgumentException("Empty layout XML");
+            if (ev != XmlPullParser.START_TAG) {
+                throw new PreviewException(layoutFile, 1, 1, "Layout XML has no root element.", xml, null);
+            }
             parseNode(p, root, 0, null);
+        } catch (PreviewException pe) {
+            throw pe;
+        } catch (XmlPullParserException xe) {
+            throw new PreviewException(layoutFile, xe.getLineNumber(), xe.getColumnNumber(),
+                    xe.getMessage(), xml, xe);
+        } catch (Throwable e) {
+            throw new PreviewException(layoutFile, -1, -1,
+                    e.getClass().getSimpleName() + ": " + e.getMessage(), xml, e);
         }
         return root;
+    }
+
+    private void validateXml(File file, String xml) throws PreviewException {
+        if (xml.trim().isEmpty()) {
+            throw new PreviewException(file, 1, 1, "Layout XML file is empty.", xml, null);
+        }
+        try {
+            XmlPullParser p = ProjectResources.newParser(xml);
+            boolean sawRoot = false;
+            int ev = p.getEventType();
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG) sawRoot = true;
+                ev = p.next();
+            }
+            if (!sawRoot) {
+                throw new PreviewException(file, 1, 1, "Layout XML contains no root tag.", xml, null);
+            }
+        } catch (PreviewException pe) {
+            throw pe;
+        } catch (XmlPullParserException xe) {
+            throw new PreviewException(file, xe.getLineNumber(), xe.getColumnNumber(),
+                    xe.getMessage(), xml, xe);
+        } catch (Throwable e) {
+            throw new PreviewException(file, -1, -1, e.getMessage(), xml, e);
+        }
     }
 
     private int viewId(String raw) {
@@ -139,7 +205,6 @@ final class LayoutPreviewEngine {
             else if (NS_TOOLS.equals(ns)) raw.put("tools:" + name, val);
             else raw.put(name, val);
         }
-        // Merge style="@style/..." items as defaults (explicit attributes win).
         String styleRef = raw.get("style");
         if (styleRef != null && styleRef.startsWith("@style/")) {
             Map<String, String> out = new HashMap<>();
@@ -176,6 +241,11 @@ final class LayoutPreviewEngine {
             return;
         }
 
+        if ("requestFocus".equals(tag) || "tag".equals(tag)) {
+            skipToEnd(p);
+            return;
+        }
+
         if ("include".equals(tag)) {
             File target = res.layoutFile(attrs.get("layout"));
             skipToEnd(p);
@@ -192,16 +262,25 @@ final class LayoutPreviewEngine {
                             String id = attrs.get("android:id");
                             if (id != null) included.setId(viewId(id));
                             applyLayoutOverrides(included, parent, attrs);
-                            if (constraints != null && attrs.containsKey("app:layout_constraintTop_toTopOf")
-                                    || attrs.containsKey("app:layout_constraintBottom_toBottomOf")
-                                    || attrs.containsKey("app:layout_constraintStart_toStartOf")
-                                    || attrs.containsKey("app:layout_constraintEnd_toEndOf")) {
+                            if (constraints != null && hasConstraintAttrs(attrs)) {
                                 constraints.add(new PendingConstraint(included, "include", attrs));
                             }
                         }
                     }
                 } catch (Throwable ignored) {}
+            } else {
+                // Missing included layout: show subtle placeholder.
+                View missing = createUnknownPlaceholder("include", attrs.get("layout"), "Missing layout");
+                missing.setLayoutParams(makeLayoutParams(parent, attrs));
+                parent.addView(missing);
             }
+            return;
+        }
+
+        // Handle TabItem inside TabLayout directly so tabs show real titles & icons.
+        if (isTabItem(tag) && parent.getTag(TAG_LABEL) != null && "TabLayout".equals(parent.getTag(TAG_LABEL))) {
+            skipToEnd(p);
+            addTabItem(parent, attrs);
             return;
         }
 
@@ -228,6 +307,7 @@ final class LayoutPreviewEngine {
         boolean isConstraint = isConstraintLayout(tag);
         boolean isCoordinator = isCoordinatorLayout(tag);
         boolean isDrawer = isDrawerLayout(tag);
+        boolean isTextInputLayout = isTextInputLayout(tag);
         List<PendingConstraint> childConstraints = isConstraint ? new ArrayList<>() : null;
 
         int startDepth = p.getDepth();
@@ -236,7 +316,7 @@ final class LayoutPreviewEngine {
             if (ev == XmlPullParser.START_TAG) {
                 if (view instanceof ViewGroup) {
                     if (isDrawer && hasDrawerGravity(p)) {
-                        skipToEnd(p); // keep drawer pane closed in preview so main content shows
+                        skipToEnd(p); // keep drawer closed in preview so main content is visible
                     } else {
                         parseNode(p, (ViewGroup) view, depth + 1, childConstraints);
                     }
@@ -253,14 +333,29 @@ final class LayoutPreviewEngine {
         if (isCoordinator && view instanceof FrameLayout) {
             applyCoordinatorBehavior((FrameLayout) view);
         }
+        if (isTextInputLayout && view instanceof LinearLayout) {
+            decorateTextInputLayout((LinearLayout) view, attrs);
+        }
         if (isRecyclerView(tag) && view instanceof LinearLayout) {
             populateRecyclerPreview((LinearLayout) view, attrs, depth);
         }
+        if (isTabLayout(tag) && view instanceof LinearLayout && ((LinearLayout) view).getChildCount() == 0) {
+            // Default sample tabs when no TabItem children are declared.
+            addTabCell((LinearLayout) view, "Tab 1", null, true);
+            addTabCell((LinearLayout) view, "Tab 2", null, false);
+            addTabCell((LinearLayout) view, "Tab 3", null, false);
+        }
 
-        // Prevent horizontal/vertical clipping artifacts inside ScrollView/CardView when adding.
         if (parent instanceof ScrollView && parent.getChildCount() >= 1) return;
         if (parent instanceof HorizontalScrollView && parent.getChildCount() >= 1) return;
         parent.addView(view);
+    }
+
+    private static boolean hasConstraintAttrs(Map<String, String> a) {
+        for (String k : a.keySet()) {
+            if (k.startsWith("app:layout_constraint")) return true;
+        }
+        return false;
     }
 
     private boolean hasDrawerGravity(XmlPullParser p) {
@@ -268,22 +363,116 @@ final class LayoutPreviewEngine {
         return g != null && (g.contains("start") || g.contains("end") || g.contains("left") || g.contains("right"));
     }
 
+    private void addTabItem(ViewGroup tabBar, Map<String, String> attrs) {
+        String text = res.resolveString(attrs.get("android:text"));
+        Drawable icon = res.resolveDrawable(attrs.get("android:icon"));
+        addTabCell((LinearLayout) tabBar, text != null && !text.isEmpty() ? text : "Tab",
+                icon, tabBar.getChildCount() == 0);
+    }
+
+    private void addTabCell(LinearLayout tabBar, String title, Drawable icon, boolean active) {
+        LinearLayout cell = new LinearLayout(context);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER);
+        cell.setMinimumHeight(dp(48));
+        cell.setPadding(dp(12), dp(6), dp(12), dp(6));
+        int fg = active ? res.onPrimaryColor() : applyAlpha(res.onPrimaryColor(), 0.72f);
+        if (icon != null) {
+            ImageView iv = new ImageView(context);
+            icon.setTint(fg);
+            iv.setImageDrawable(icon);
+            cell.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        }
+        TextView tv = new TextView(context);
+        tv.setText(title);
+        tv.setTextSize(12);
+        tv.setAllCaps(true);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(fg);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        cell.addView(tv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (active) {
+            View indicator = new View(context);
+            indicator.setBackgroundColor(res.onPrimaryColor());
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
+            ilp.topMargin = dp(4);
+            cell.addView(indicator, ilp);
+        }
+        tabBar.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+    }
+
+    private void decorateTextInputLayout(LinearLayout til, Map<String, String> attrs) {
+        String hint = res.resolveString(attrs.get("android:hint"));
+        String helper = res.resolveString(attrs.get("app:helperText"));
+        String error = res.resolveString(attrs.get("app:error"));
+        if (til.getChildCount() > 0 && til.getChildAt(0) instanceof EditText && hint != null) {
+            EditText et = (EditText) til.getChildAt(0);
+            if (et.getHint() == null || et.getHint().length() == 0) et.setHint(hint);
+        }
+        if (error != null && !error.isEmpty()) {
+            TextView ev = new TextView(context);
+            ev.setText(error);
+            ev.setTextColor(res.errorColor());
+            ev.setTextSize(11);
+            ev.setPadding(dp(12), dp(2), dp(12), 0);
+            til.addView(ev);
+        } else if (helper != null && !helper.isEmpty()) {
+            TextView hv = new TextView(context);
+            hv.setText(helper);
+            hv.setTextColor(res.textSecondaryColor());
+            hv.setTextSize(11);
+            hv.setPadding(dp(12), dp(2), dp(12), 0);
+            til.addView(hv);
+        }
+        if (til.getBackground() == null) {
+            GradientDrawable stroke = new GradientDrawable();
+            stroke.setCornerRadius(dp(6));
+            stroke.setStroke(dp(1), res.darkTheme ? 0xFF666666 : 0xFFB0B0B0);
+            stroke.setColor(0x00000000);
+            til.setBackground(stroke);
+            til.setPadding(dp(8), dp(4), dp(8), dp(4));
+        }
+    }
+
     private void populateRecyclerPreview(LinearLayout list, Map<String, String> attrs, int depth) {
+        String lm = attrs.get("app:layoutManager");
+        if (lm != null && lm.contains("GridLayoutManager")) {
+            list.setOrientation(LinearLayout.VERTICAL);
+        }
         String itemRef = attrs.get("tools:listitem");
         File itemFile = res.layoutFile(itemRef);
-        if (itemFile == null || depth >= MAX_INCLUDE_DEPTH) return;
         int count = 3;
         String countAttr = attrs.get("tools:itemCount");
         if (countAttr != null) {
             try { count = Math.max(1, Math.min(8, Integer.parseInt(countAttr.trim()))); } catch (NumberFormatException ignored) {}
         }
-        for (int i = 0; i < count; i++) {
-            try (FileInputStream in = new FileInputStream(itemFile)) {
-                XmlPullParser cp = ProjectResources.newParser(in);
-                int ev = cp.getEventType();
-                while (ev != XmlPullParser.START_TAG && ev != XmlPullParser.END_DOCUMENT) ev = cp.next();
-                if (ev == XmlPullParser.START_TAG) parseNode(cp, list, depth + 1, null);
-            } catch (Throwable ignored) {}
+        if (itemFile != null && depth < MAX_INCLUDE_DEPTH) {
+            for (int i = 0; i < count; i++) {
+                try (FileInputStream in = new FileInputStream(itemFile)) {
+                    XmlPullParser cp = ProjectResources.newParser(in);
+                    int ev = cp.getEventType();
+                    while (ev != XmlPullParser.START_TAG && ev != XmlPullParser.END_DOCUMENT) ev = cp.next();
+                    if (ev == XmlPullParser.START_TAG) parseNode(cp, list, depth + 1, null);
+                } catch (Throwable ignored) {}
+            }
+        } else if (list.getChildCount() == 0) {
+            // Subtle placeholder rows when no tools:listitem is provided.
+            for (int i = 0; i < count; i++) {
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                TextView tv = new TextView(context);
+                tv.setText("Item " + i);
+                tv.setTextColor(res.textSecondaryColor());
+                tv.setTextSize(13);
+                row.addView(tv);
+                list.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
         }
     }
 
@@ -361,107 +550,153 @@ final class LayoutPreviewEngine {
             if ("0dp".equals(a.get("android:layout_height")) && (bothV || (topToTop != null && bottomToBottom != null))) {
                 lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
             }
+
+            // Apply horizontal/vertical bias when constrained to both sides.
+            Float hBias = parseFloat(a.get("app:layout_constraintHorizontal_bias"));
+            Float vBias = parseFloat(a.get("app:layout_constraintVertical_bias"));
+            if (bothH && hBias != null && Math.abs(hBias - 0.5f) > 0.01f) {
+                if (hBias <= 0.15f) {
+                    lp.removeRule(RelativeLayout.CENTER_HORIZONTAL);
+                    lp.addRule(RelativeLayout.ALIGN_PARENT_START);
+                } else if (hBias >= 0.85f) {
+                    lp.removeRule(RelativeLayout.CENTER_HORIZONTAL);
+                    lp.addRule(RelativeLayout.ALIGN_PARENT_END);
+                }
+            }
+            if (bothV && vBias != null && Math.abs(vBias - 0.5f) > 0.01f) {
+                if (vBias <= 0.15f) {
+                    lp.removeRule(RelativeLayout.CENTER_VERTICAL);
+                    lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+                } else if (vBias >= 0.85f) {
+                    lp.removeRule(RelativeLayout.CENTER_VERTICAL);
+                    lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+                }
+            }
             v.setLayoutParams(lp);
         }
     }
 
     private View createView(String tag, Map<String, String> attrs) {
         String simple = shortLabel(tag);
-        // Material & AndroidX widgets mapped to native SDK views.
-        if (tag.contains("FloatingActionButton")) return createFab(tag, attrs);
-        if (tag.contains("Toolbar")) return createToolbar(attrs);
-        if (tag.contains("AppBarLayout")) {
+
+        // AndroidX & Material components mapped to native SDK equivalents.
+        if (isFab(tag)) return createFab(tag, attrs);
+        if (isToolbar(tag)) return createToolbar(attrs);
+        if (isBottomAppBar(tag)) return createBottomAppBar(attrs);
+        if (tag.equals("com.google.android.material.appbar.AppBarLayout") || simple.equals("AppBarLayout")) {
             LinearLayout bar = new LinearLayout(context);
             bar.setOrientation(LinearLayout.VERTICAL);
             bar.setBackgroundColor(res.primaryColor());
             bar.setElevation(dp(4));
             return bar;
         }
-        if (tag.contains("CardView")) {
-            FrameLayout card = new FrameLayout(context);
-            GradientDrawable bg = new GradientDrawable();
-            Integer cardBg = res.resolveColor(attrs.get("app:cardBackgroundColor"));
-            bg.setColor(cardBg != null ? cardBg : (res.darkTheme ? 0xFF262626 : 0xFFFFFFFF));
-            Float radius = res.resolveDimenPx(attrs.get("app:cardCornerRadius"));
-            bg.setCornerRadius(radius != null ? radius : dp(8));
-            Float strokeW = res.resolveDimenPx(attrs.get("app:strokeWidth"));
-            Integer strokeC = res.resolveColor(attrs.get("app:strokeColor"));
-            if (strokeW != null && strokeC != null) bg.setStroke(Math.round(strokeW), strokeC);
-            card.setBackground(bg);
-            Float elev = res.resolveDimenPx(attrs.get("app:cardElevation"));
-            card.setElevation(elev != null ? elev : dp(2));
-            Float cp = res.resolveDimenPx(attrs.get("app:contentPadding"));
-            if (cp != null) {
-                int p = Math.round(cp);
-                card.setPadding(p, p, p, p);
-            }
-            return card;
-        }
-        if (tag.contains("BottomNavigationView") || tag.contains("NavigationBarView")) {
-            return createBottomNav(attrs);
-        }
-        if (tag.contains("TabLayout")) {
-            LinearLayout tabs = new LinearLayout(context);
-            tabs.setOrientation(LinearLayout.HORIZONTAL);
-            tabs.setMinimumHeight(dp(48));
-            tabs.setBackgroundColor(res.primaryColor());
-            tabs.setGravity(Gravity.CENTER_VERTICAL);
-            return tabs;
-        }
-        if (tag.contains("ChipGroup")) {
+        if (isCardView(tag)) return createCardView(attrs);
+        if (isBottomNav(tag)) return createBottomNav(attrs);
+        if (isNavigationRail(tag)) return createNavigationRail(attrs);
+        if (isNavigationView(tag)) return createNavigationView(attrs);
+        if (isTabLayout(tag)) return createTabLayout(attrs);
+        if (isChipGroup(tag)) {
             LinearLayout g = new LinearLayout(context);
             g.setOrientation(LinearLayout.HORIZONTAL);
             return g;
         }
-        if (simple.equals("Chip")) {
-            TextView chip = new TextView(context);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(res.darkTheme ? 0xFF3A3A3A : 0xFFE8E8E8);
-            bg.setCornerRadius(dp(16));
-            chip.setBackground(bg);
-            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
-            chip.setGravity(Gravity.CENTER);
-            return chip;
+        if (isChip(tag)) return createChip(attrs);
+        if (isToggleGroup(tag)) {
+            LinearLayout g = new LinearLayout(context);
+            g.setOrientation(LinearLayout.HORIZONTAL);
+            g.setGravity(Gravity.CENTER_VERTICAL);
+            return g;
         }
-        if (tag.contains("TextInputLayout")) {
+        if (isTextInputLayout(tag)) {
             LinearLayout til = new LinearLayout(context);
             til.setOrientation(LinearLayout.VERTICAL);
             return til;
         }
-        if (tag.contains("NestedScrollView")) return new ScrollView(context);
-        if (tag.contains("ConstraintLayout")) return new RelativeLayout(context);
-        if (tag.contains("CoordinatorLayout") || tag.contains("CollapsingToolbarLayout")
-                || tag.contains("SwipeRefreshLayout") || tag.contains("DrawerLayout")
-                || tag.contains("ViewPager") || tag.contains("NavHostFragment")) {
+        if (isConstraintHelper(tag)) {
+            View helper = new Space(context);
+            helper.setVisibility(View.INVISIBLE);
+            return helper;
+        }
+        if (isConstraintLayout(tag) || tag.equals("androidx.constraintlayout.motion.widget.MotionLayout")) {
+            return new RelativeLayout(context);
+        }
+        if (isCoordinatorLayout(tag) || isCollapsingToolbar(tag) || isSwipeRefresh(tag)
+                || isDrawerLayout(tag) || isViewPager(tag) || isSlidingPane(tag)
+                || tag.equals("androidx.navigation.fragment.NavHostFragment")) {
             return new FrameLayout(context);
         }
-        if (tag.contains("RecyclerView")) {
+        if (isNestedScrollView(tag)) return new ScrollView(context);
+        if (isRecyclerView(tag)) {
             LinearLayout rv = new LinearLayout(context);
-            rv.setOrientation(LinearLayout.VERTICAL);
+            rv.setOrientation("horizontal".equals(attrs.get("android:orientation"))
+                    ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             return rv;
         }
-        if (tag.contains("FragmentContainerView") || simple.equals("fragment")) {
+        if (isFragment(tag)) {
             FrameLayout fc = new FrameLayout(context);
+            GradientDrawable border = new GradientDrawable();
+            border.setColor(res.darkTheme ? 0x164C8DFF : 0x104C8DFF);
+            border.setStroke(dp(1), 0x664C8DFF, dp(4), dp(3));
+            border.setCornerRadius(dp(6));
+            fc.setBackground(border);
             TextView label = new TextView(context);
             String name = firstNonNull(attrs.get("android:name"), attrs.get("class"));
-            label.setText(name != null ? shortLabel(name) : "Fragment");
+            label.setText(name != null ? "Fragment: " + shortLabel(name) : "Fragment");
             label.setTextColor(res.textSecondaryColor());
-            label.setTextSize(13);
+            label.setTextSize(12);
             label.setGravity(Gravity.CENTER);
             fc.addView(label, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             return fc;
         }
+        if (isMaterialDivider(tag)) {
+            View div = new View(context);
+            Integer c = res.resolveColor(attrs.get("app:dividerColor"));
+            div.setBackgroundColor(c != null ? c : (res.darkTheme ? 0xFF3A3A3A : 0xFFE0E0E0));
+            div.setMinimumHeight(dp(1));
+            return div;
+        }
+        if (isCircularProgressIndicator(tag)) {
+            ProgressBar pb = new ProgressBar(context);
+            Integer ic = res.resolveColor(attrs.get("app:indicatorColor"));
+            if (ic != null) pb.setIndeterminateTintList(ColorStateList.valueOf(ic));
+            return pb;
+        }
+        if (isLinearProgressIndicator(tag)) {
+            ProgressBar pb = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+            pb.setProgress(55);
+            Integer ic = res.resolveColor(attrs.get("app:indicatorColor"));
+            if (ic != null) pb.setProgressTintList(ColorStateList.valueOf(ic));
+            return pb;
+        }
+        if (isSlider(tag)) {
+            SeekBar sb = new SeekBar(context);
+            sb.setMax(100);
+            sb.setProgress(50);
+            Integer tc = res.resolveColor(attrs.get("app:thumbColor"));
+            if (tc != null) sb.setThumbTintList(ColorStateList.valueOf(tc));
+            Integer ac = res.resolveColor(attrs.get("app:trackColorActive"));
+            if (ac != null) sb.setProgressTintList(ColorStateList.valueOf(ac));
+            return sb;
+        }
+        if (isSearchBar(tag)) return createSearchBar(attrs);
+        if (isMaterialButton(tag) || isAppCompatButton(tag)) return createMaterialButton(attrs);
+        if (isAppCompatEditText(tag)) return new EditText(context);
+        if (isAppCompatTextView(tag)) return new TextView(context);
+        if (isAppCompatImageButton(tag)) return new ImageButton(context);
+        if (isAppCompatImageView(tag) || isShapeableImageView(tag)) return new ImageView(context);
+        if (isSwitchCompat(tag)) return new Switch(context);
+        if (isAppCompatCheckBox(tag)) return new CheckBox(context);
+        if (isAppCompatRadioButton(tag)) return new RadioButton(context);
+        if (isAppCompatSpinner(tag)) return createSpinner(attrs);
+        if (isAppCompatRatingBar(tag)) return new RatingBar(context);
+        if (isAppCompatSeekBar(tag)) return new SeekBar(context);
+        if (isAppCompatSearchView(tag)) return new SearchView(context);
+        if (isAppCompatAutoComplete(tag)) return new AutoCompleteTextView(context);
+        if (isAppCompatMultiAutoComplete(tag)) return new MultiAutoCompleteTextView(context);
+        if (isAndroidXGridLayout(tag)) return new GridLayout(context);
 
-        if (tag.contains("MaterialButton") || tag.contains("AppCompatButton")) return createMaterialButton(attrs);
-        if (tag.contains("AppCompatEditText") || tag.contains("TextInputEditText")) return new EditText(context);
-        if (tag.contains("AppCompatTextView") || tag.contains("MaterialTextView")) return new TextView(context);
-        if (tag.contains("AppCompatImageButton")) return new ImageButton(context);
-        if (tag.contains("AppCompatImageView")) return new ImageView(context);
-        if (tag.contains("SwitchCompat") || tag.contains("MaterialSwitch")) return new Switch(context);
-        if (tag.contains("AppCompatCheckBox") || tag.contains("MaterialCheckBox")) return new CheckBox(context);
-        if (tag.contains("AppCompatRadioButton") || tag.contains("MaterialRadioButton")) return new RadioButton(context);
-
+        // Standard Android SDK views.
         switch (simple) {
             case "LinearLayout": return new LinearLayout(context);
             case "FrameLayout": return new FrameLayout(context);
@@ -474,12 +709,26 @@ final class LayoutPreviewEngine {
             case "AbsoluteLayout": return new AbsoluteLayout(context);
             case "ViewFlipper": return new ViewFlipper(context);
             case "ViewSwitcher": return new ViewSwitcher(context);
+            case "ImageSwitcher": return new ImageSwitcher(context);
+            case "TextSwitcher": return new TextSwitcher(context);
             case "RadioGroup": return new RadioGroup(context);
             case "TextView": return new TextView(context);
+            case "CheckedTextView": {
+                CheckedTextView ctv = new CheckedTextView(context);
+                ctv.setChecked(Boolean.TRUE.equals(res.resolveBool(attrs.get("android:checked"))));
+                return ctv;
+            }
+            case "TextClock": return new TextClock(context);
+            case "Chronometer": return new Chronometer(context);
+            case "AnalogClock":
+            case "DigitalClock":
+                return createMediaPlaceholder(simple, "Clock Widget");
             case "Button": return new Button(context);
             case "ImageButton": return new ImageButton(context);
             case "ImageView": return new ImageView(context);
             case "EditText": return new EditText(context);
+            case "AutoCompleteTextView": return new AutoCompleteTextView(context);
+            case "MultiAutoCompleteTextView": return new MultiAutoCompleteTextView(context);
             case "CheckBox": return new CheckBox(context);
             case "RadioButton": return new RadioButton(context);
             case "Switch": return new Switch(context);
@@ -488,29 +737,204 @@ final class LayoutPreviewEngine {
             case "SeekBar": return new SeekBar(context);
             case "RatingBar": return new RatingBar(context);
             case "SearchView": return new SearchView(context);
-            case "Spinner": return new Spinner(context);
-            case "ListView": return new ListView(context);
+            case "Spinner": return createSpinner(attrs);
+            case "ListView":
+            case "GridView":
+            case "ExpandableListView":
+                return createListPlaceholder(simple);
+            case "NumberPicker": return new NumberPicker(context);
+            case "DatePicker": return new DatePicker(context);
+            case "TimePicker": return new TimePicker(context);
+            case "CalendarView": return new CalendarView(context);
+            case "WebView": return createMediaPlaceholder("WebView", "Web Content Viewport");
+            case "SurfaceView": return createMediaPlaceholder("SurfaceView", "Surface Canvas");
+            case "TextureView": return createMediaPlaceholder("TextureView", "Texture Viewport");
+            case "VideoView": return createMediaPlaceholder("VideoView", "Video Player Viewport");
+            case "ViewStub": {
+                String layoutRef = attrs.get("android:layout");
+                return createUnknownPlaceholder("ViewStub", layoutRef != null ? layoutRef : "Deferred layout", "ViewStub");
+            }
             case "Space": return new Space(context);
             case "View": return new View(context);
-            default: {
-                // Unknown custom view: render a safe placeholder container instead of crashing.
-                FrameLayout placeholder = new FrameLayout(context);
-                GradientDrawable border = new GradientDrawable();
-                border.setColor(0x18888888);
-                border.setStroke(dp(1), 0x55888888);
-                placeholder.setBackground(border);
-                TextView tv = new TextView(context);
-                tv.setText(simple);
-                tv.setTextColor(res.textSecondaryColor());
-                tv.setTextSize(11);
-                tv.setGravity(Gravity.CENTER);
-                tv.setSingleLine(true);
-                tv.setEllipsize(TextUtils.TruncateAt.END);
-                placeholder.addView(tv, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-                return placeholder;
-            }
+            default:
+                // Unknown custom view or third-party library widget.
+                return createUnknownPlaceholder(tag, tag.contains(".") ? tag : null, "Custom / third-party view");
         }
+    }
+
+    private View createUnknownPlaceholder(String tag, String subtitle, String badge) {
+        String simple = shortLabel(tag);
+        LinearLayout box = new LinearLayout(context);
+        box.setTag(TAG_UNKNOWN, Boolean.TRUE);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.setMinimumHeight(dp(44));
+        box.setMinimumWidth(dp(80));
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(res.darkTheme ? 0x22FFB74D : 0x1AE65100);
+        bg.setCornerRadius(dp(8));
+        bg.setStroke(dp(1), res.darkTheme ? 0xAAFFB74D : 0xAAE65100, dp(5), dp(3));
+        box.setBackground(bg);
+
+        TextView badgeTv = new TextView(context);
+        badgeTv.setText(badge.toUpperCase(Locale.ROOT));
+        badgeTv.setTextSize(9);
+        badgeTv.setTypeface(Typeface.DEFAULT_BOLD);
+        badgeTv.setTextColor(res.darkTheme ? 0xFFFFCC80 : 0xFFBF360C);
+        badgeTv.setLetterSpacing(0.06f);
+        badgeTv.setGravity(Gravity.CENTER);
+        box.addView(badgeTv);
+
+        TextView titleTv = new TextView(context);
+        titleTv.setText(simple);
+        titleTv.setTextSize(12.5f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextColor(res.darkTheme ? 0xFFFFE0B2 : 0xFF3E2723);
+        titleTv.setGravity(Gravity.CENTER);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        box.addView(titleTv);
+
+        if (subtitle != null && !subtitle.equals(simple)) {
+            TextView subTv = new TextView(context);
+            subTv.setText(subtitle);
+            subTv.setTextSize(10);
+            subTv.setTextColor(res.textSecondaryColor());
+            subTv.setGravity(Gravity.CENTER);
+            subTv.setSingleLine(true);
+            subTv.setEllipsize(TextUtils.TruncateAt.START);
+            box.addView(subTv);
+        }
+        return box;
+    }
+
+    private View createMediaPlaceholder(String title, String subtitle) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setMinimumHeight(dp(96));
+        box.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(res.darkTheme ? 0xFF20222A : 0xFFEAECEF);
+        bg.setCornerRadius(dp(8));
+        bg.setStroke(dp(1), res.darkTheme ? 0xFF3A3F4D : 0xFFCFD4DC);
+        box.setBackground(bg);
+
+        TextView t = new TextView(context);
+        t.setText(title);
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(res.textPrimaryColor());
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+
+        TextView s = new TextView(context);
+        s.setText(subtitle);
+        s.setTextSize(11);
+        s.setTextColor(res.textSecondaryColor());
+        s.setGravity(Gravity.CENTER);
+        box.addView(s);
+        return box;
+    }
+
+    private View createListPlaceholder(String title) {
+        LinearLayout list = new LinearLayout(context);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < 4; i++) {
+            TextView row = new TextView(context);
+            row.setText(title + " item " + (i + 1));
+            row.setTextSize(13);
+            row.setTextColor(res.textSecondaryColor());
+            row.setPadding(dp(14), dp(12), dp(14), dp(12));
+            list.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            View div = new View(context);
+            div.setBackgroundColor(res.darkTheme ? 0x22FFFFFF : 0x1A000000);
+            list.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        }
+        return list;
+    }
+
+    private View createSpinner(Map<String, String> attrs) {
+        Spinner sp = new Spinner(context);
+        List<String> entries = res.resolveStringArray(attrs.get("android:entries"));
+        if (entries != null && !entries.isEmpty()) {
+            sp.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_spinner_item, entries));
+        }
+        return sp;
+    }
+
+    private View createCardView(Map<String, String> attrs) {
+        FrameLayout card = new FrameLayout(context);
+        GradientDrawable bg = new GradientDrawable();
+        Integer cardBg = res.resolveColor(attrs.get("app:cardBackgroundColor"));
+        bg.setColor(cardBg != null ? cardBg : res.surfaceColor());
+        Float radius = res.resolveDimenPx(attrs.get("app:cardCornerRadius"));
+        bg.setCornerRadius(radius != null ? radius : dp(8));
+        Float strokeW = res.resolveDimenPx(attrs.get("app:strokeWidth"));
+        Integer strokeC = res.resolveColor(attrs.get("app:strokeColor"));
+        if (strokeW != null && strokeC != null) bg.setStroke(Math.round(strokeW), strokeC);
+        card.setBackground(bg);
+        Float elev = res.resolveDimenPx(attrs.get("app:cardElevation"));
+        card.setElevation(elev != null ? elev : dp(2));
+        Float cp = res.resolveDimenPx(attrs.get("app:contentPadding"));
+        if (cp != null) {
+            int p = Math.round(cp);
+            card.setPadding(p, p, p, p);
+        }
+        return card;
+    }
+
+    private View createTabLayout(Map<String, String> attrs) {
+        LinearLayout tabs = new LinearLayout(context);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setMinimumHeight(dp(48));
+        Integer bg = res.resolveColor(firstNonNull(attrs.get("app:tabBackground"), attrs.get("android:background")));
+        tabs.setBackgroundColor(bg != null ? bg : res.primaryColor());
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        return tabs;
+    }
+
+    private View createChip(Map<String, String> attrs) {
+        TextView chip = new TextView(context);
+        GradientDrawable bg = new GradientDrawable();
+        Integer tint = res.resolveColor(attrs.get("app:chipBackgroundColor"));
+        bg.setColor(tint != null ? tint : (res.darkTheme ? 0xFF3A3A3A : 0xFFE8E8E8));
+        Float cr = res.resolveDimenPx(attrs.get("app:chipCornerRadius"));
+        bg.setCornerRadius(cr != null ? cr : dp(16));
+        Float sw = res.resolveDimenPx(attrs.get("app:chipStrokeWidth"));
+        Integer sc = res.resolveColor(attrs.get("app:chipStrokeColor"));
+        if (sw != null && sc != null) bg.setStroke(Math.round(sw), sc);
+        chip.setBackground(bg);
+        chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+        chip.setGravity(Gravity.CENTER);
+        Drawable icon = res.resolveDrawable(attrs.get("app:chipIcon"));
+        if (icon != null) {
+            chip.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
+            chip.setCompoundDrawablePadding(dp(6));
+        }
+        return chip;
+    }
+
+    private View createSearchBar(Map<String, String> attrs) {
+        LinearLayout bar = new LinearLayout(context);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setMinimumHeight(dp(48));
+        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(res.darkTheme ? 0xFF2B2B30 : 0xFFECEEF1);
+        bg.setCornerRadius(dp(24));
+        bar.setBackground(bg);
+        TextView tv = new TextView(context);
+        String hint = res.resolveString(firstNonNull(attrs.get("android:hint"), attrs.get("android:text")));
+        tv.setText(hint != null && !hint.isEmpty() ? hint : "Search…");
+        tv.setTextColor(res.textSecondaryColor());
+        tv.setTextSize(14);
+        bar.addView(tv);
+        return bar;
     }
 
     private View createToolbar(Map<String, String> attrs) {
@@ -523,7 +947,7 @@ final class LayoutPreviewEngine {
         String subtitle = res.resolveString(firstNonNull(attrs.get("app:subtitle"), attrs.get("android:subtitle")));
         if (subtitle != null && !subtitle.isEmpty()) tb.setSubtitle(subtitle);
         Integer tc = res.resolveColor(firstNonNull(attrs.get("app:titleTextColor"), attrs.get("android:titleTextColor")));
-        tb.setTitleTextColor(tc != null ? tc : Color.WHITE);
+        tb.setTitleTextColor(tc != null ? tc : res.onPrimaryColor());
         Integer sc = res.resolveColor(firstNonNull(attrs.get("app:subtitleTextColor"), attrs.get("android:subtitleTextColor")));
         if (sc != null) tb.setSubtitleTextColor(sc);
         Drawable nav = res.resolveDrawable(firstNonNull(attrs.get("app:navigationIcon"), attrs.get("android:navigationIcon")));
@@ -539,6 +963,12 @@ final class LayoutPreviewEngine {
             }
         }
         return tb;
+    }
+
+    private View createBottomAppBar(Map<String, String> attrs) {
+        View bar = createToolbar(attrs);
+        bar.setElevation(dp(8));
+        return bar;
     }
 
     private View createFab(String tag, Map<String, String> attrs) {
@@ -560,7 +990,7 @@ final class LayoutPreviewEngine {
             btn.setPadding(dp(18), dp(10), dp(18), dp(10));
             String text = res.resolveString(attrs.get("android:text"));
             btn.setText(text != null ? text : "");
-            btn.setTextColor(Color.WHITE);
+            btn.setTextColor(ProjectResources.isLightColor(bgColor) ? 0xFF000000 : 0xFFFFFFFF);
             if (src != null) {
                 if (iconTint != null) src.setTint(iconTint);
                 btn.setCompoundDrawablesWithIntrinsicBounds(src, null, null, null);
@@ -591,14 +1021,15 @@ final class LayoutPreviewEngine {
         Button btn = new Button(context);
         GradientDrawable bg = new GradientDrawable();
         Integer tint = res.resolveColor(firstNonNull(attrs.get("app:backgroundTint"), attrs.get("android:backgroundTint")));
-        bg.setColor(tint != null ? tint : res.primaryColor());
+        int bgCol = tint != null ? tint : res.primaryColor();
+        bg.setColor(bgCol);
         Float cr = res.resolveDimenPx(attrs.get("app:cornerRadius"));
         bg.setCornerRadius(cr != null ? cr : dp(4));
         Float sw = res.resolveDimenPx(attrs.get("app:strokeWidth"));
         Integer sc = res.resolveColor(attrs.get("app:strokeColor"));
         if (sw != null && sc != null) bg.setStroke(Math.round(sw), sc);
         btn.setBackground(bg);
-        btn.setTextColor(Color.WHITE);
+        btn.setTextColor(ProjectResources.isLightColor(bgCol) ? 0xFF000000 : 0xFFFFFFFF);
         btn.setPadding(dp(16), dp(8), dp(16), dp(8));
         Drawable icon = res.resolveDrawable(attrs.get("app:icon"));
         if (icon != null) {
@@ -616,10 +1047,9 @@ final class LayoutPreviewEngine {
         bar.setMinimumHeight(dp(56));
         bar.setGravity(Gravity.CENTER_VERTICAL);
         Integer bg = res.resolveColor(attrs.get("android:background"));
-        bar.setBackgroundColor(bg != null ? bg : (res.darkTheme ? 0xFF1F1F1F : 0xFFFFFFFF));
+        bar.setBackgroundColor(bg != null ? bg : res.surfaceColor());
         bar.setElevation(dp(8));
         List<ProjectResources.MenuItemDef> items = res.parseMenu(attrs.get("app:menu"));
-        int fg = res.textPrimaryColor();
         for (int i = 0; i < items.size(); i++) {
             ProjectResources.MenuItemDef def = items.get(i);
             LinearLayout cell = new LinearLayout(context);
@@ -637,16 +1067,93 @@ final class LayoutPreviewEngine {
                 TextView tv = new TextView(context);
                 tv.setText(def.title);
                 tv.setTextSize(11);
-                tv.setTextColor(tint != 0 ? tint : fg);
+                tv.setTextColor(tint);
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 cell.addView(tv, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            bar.addView(cell, lp);
+            bar.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
         return bar;
+    }
+
+    private View createNavigationRail(Map<String, String> attrs) {
+        LinearLayout rail = new LinearLayout(context);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        rail.setMinimumWidth(dp(72));
+        rail.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+        rail.setPadding(0, dp(12), 0, dp(12));
+        Integer bg = res.resolveColor(attrs.get("android:background"));
+        rail.setBackgroundColor(bg != null ? bg : res.surfaceColor());
+        List<ProjectResources.MenuItemDef> items = res.parseMenu(attrs.get("app:menu"));
+        for (int i = 0; i < items.size(); i++) {
+            ProjectResources.MenuItemDef def = items.get(i);
+            LinearLayout cell = new LinearLayout(context);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(4), dp(10), dp(4), dp(10));
+            int tint = i == 0 ? res.primaryColor() : res.textSecondaryColor();
+            Drawable icon = res.resolveDrawable(def.icon);
+            if (icon != null) {
+                ImageView iv = new ImageView(context);
+                icon.setTint(tint);
+                iv.setImageDrawable(icon);
+                cell.addView(iv, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            }
+            if (def.title != null && !def.title.isEmpty()) {
+                TextView tv = new TextView(context);
+                tv.setText(def.title);
+                tv.setTextSize(10);
+                tv.setTextColor(tint);
+                tv.setSingleLine(true);
+                cell.addView(tv);
+            }
+            rail.addView(cell, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return rail;
+    }
+
+    private View createNavigationView(Map<String, String> attrs) {
+        LinearLayout nav = new LinearLayout(context);
+        nav.setOrientation(LinearLayout.VERTICAL);
+        nav.setBackgroundColor(res.surfaceColor());
+        nav.setPadding(dp(12), dp(16), dp(12), dp(16));
+        String headerRef = attrs.get("app:headerLayout");
+        if (headerRef != null) {
+            File hf = res.layoutFile(headerRef);
+            if (hf != null && hf.isFile()) {
+                try (FileInputStream in = new FileInputStream(hf)) {
+                    XmlPullParser cp = ProjectResources.newParser(in);
+                    int ev = cp.getEventType();
+                    while (ev != XmlPullParser.START_TAG && ev != XmlPullParser.END_DOCUMENT) ev = cp.next();
+                    if (ev == XmlPullParser.START_TAG) parseNode(cp, nav, 1, null);
+                } catch (Throwable ignored) {}
+            }
+        }
+        for (ProjectResources.MenuItemDef def : res.parseMenu(attrs.get("app:menu"))) {
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(10), dp(8), dp(10));
+            Drawable icon = res.resolveDrawable(def.icon);
+            if (icon != null) {
+                ImageView iv = new ImageView(context);
+                icon.setTint(res.textSecondaryColor());
+                iv.setImageDrawable(icon);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(20), dp(20));
+                ilp.rightMargin = dp(16);
+                row.addView(iv, ilp);
+            }
+            TextView tv = new TextView(context);
+            tv.setText(def.title != null ? def.title : "");
+            tv.setTextColor(res.textPrimaryColor());
+            tv.setTextSize(14);
+            row.addView(tv);
+            nav.addView(row);
+        }
+        return nav;
     }
 
     private ProgressBar createProgressBar(Map<String, String> attrs) {
@@ -658,12 +1165,10 @@ final class LayoutPreviewEngine {
     }
 
     private void applyViewAttributes(View v, String tag, Map<String, String> a) {
-        // Visibility (tools:visibility overrides in preview).
         String vis = firstNonNull(a.get("tools:visibility"), a.get("android:visibility"));
         if ("gone".equals(vis)) v.setVisibility(View.GONE);
         else if ("invisible".equals(vis)) v.setVisibility(View.INVISIBLE);
 
-        // Background & tint (avoid clobbering Toolbar/FAB/CardView/MaterialButton defaults unless explicit).
         String bgAttr = a.get("android:background");
         if (bgAttr != null) {
             Drawable bg = res.resolveDrawable(bgAttr);
@@ -671,11 +1176,10 @@ final class LayoutPreviewEngine {
         }
         String bgTint = a.get("android:backgroundTint");
         if (bgTint != null) {
-            Integer c = res.resolveColor(bgTint);
-            if (c != null) v.setBackgroundTintList(ColorStateList.valueOf(c));
+            ColorStateList csl = res.resolveColorStateList(bgTint);
+            if (csl != null) v.setBackgroundTintList(csl);
         }
 
-        // Padding.
         int pl = v.getPaddingLeft(), pt = v.getPaddingTop(), pr = v.getPaddingRight(), pb = v.getPaddingBottom();
         Float pAll = res.resolveDimenPx(a.get("android:padding"));
         if (pAll != null) pl = pt = pr = pb = Math.round(pAll);
@@ -708,9 +1212,10 @@ final class LayoutPreviewEngine {
         Float minH = res.resolveDimenPx(a.get("android:minHeight"));
         if (minH != null) v.setMinimumHeight(Math.round(minH));
 
-        if (v instanceof LinearLayout) {
+        if (v instanceof LinearLayout && !Boolean.TRUE.equals(v.getTag(TAG_UNKNOWN))) {
             LinearLayout ll = (LinearLayout) v;
-            if (!tag.contains("BottomNavigationView") && !tag.contains("TabLayout")) {
+            if (!isBottomNav(tag) && !isTabLayout(tag) && !isNavigationRail(tag)
+                    && !isNavigationView(tag) && !isTextInputLayout(tag) && !isSearchBar(tag)) {
                 ll.setOrientation("vertical".equals(a.get("android:orientation"))
                         ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             }
@@ -721,6 +1226,11 @@ final class LayoutPreviewEngine {
         } else if (v instanceof RelativeLayout) {
             Integer grav = parseGravity(a.get("android:gravity"));
             if (grav != null) ((RelativeLayout) v).setGravity(grav);
+        } else if (v instanceof GridLayout) {
+            Integer cols = res.resolveInt(firstNonNull(a.get("app:columnCount"), a.get("android:columnCount")));
+            if (cols != null && cols > 0) ((GridLayout) v).setColumnCount(cols);
+            Integer rows = res.resolveInt(firstNonNull(a.get("app:rowCount"), a.get("android:rowCount")));
+            if (rows != null && rows > 0) ((GridLayout) v).setRowCount(rows);
         } else if (v instanceof ScrollView) {
             Boolean fill = res.resolveBool(a.get("android:fillViewport"));
             if (fill != null) ((ScrollView) v).setFillViewport(fill);
@@ -730,7 +1240,7 @@ final class LayoutPreviewEngine {
         }
 
         if (v instanceof TextView) applyTextAttributes((TextView) v, a);
-        if (v instanceof ImageView && !tag.contains("FloatingActionButton")) applyImageAttributes((ImageView) v, a);
+        if (v instanceof ImageView && !isFab(tag)) applyImageAttributes((ImageView) v, a);
         if (v instanceof CompoundButton) {
             Boolean checked = res.resolveBool(a.get("android:checked"));
             if (checked != null) ((CompoundButton) v).setChecked(checked);
@@ -749,6 +1259,14 @@ final class LayoutPreviewEngine {
             Integer prog = res.resolveInt(a.get("android:progress"));
             if (prog != null) ((SeekBar) v).setProgress(prog);
         }
+        if (v instanceof RatingBar) {
+            Integer stars = res.resolveInt(a.get("android:numStars"));
+            if (stars != null && stars > 0) ((RatingBar) v).setNumStars(stars);
+            Float rating = parseFloat(a.get("android:rating"));
+            if (rating != null) ((RatingBar) v).setRating(rating);
+            Float step = parseFloat(a.get("android:stepSize"));
+            if (step != null && step > 0) ((RatingBar) v).setStepSize(step);
+        }
     }
 
     private void applyTextAttributes(TextView tv, Map<String, String> a) {
@@ -756,7 +1274,7 @@ final class LayoutPreviewEngine {
         if (text != null) tv.setText(res.resolveString(text));
         String hint = a.get("android:hint");
         if (hint != null) tv.setHint(res.resolveString(hint));
-        Integer tc = res.resolveColor(a.get("android:textColor"));
+        ColorStateList tc = res.resolveColorStateList(a.get("android:textColor"));
         if (tc != null) tv.setTextColor(tc);
         else if (!(tv instanceof Button)) tv.setTextColor(res.textPrimaryColor());
         Integer hc = res.resolveColor(a.get("android:textColorHint"));
@@ -818,25 +1336,19 @@ final class LayoutPreviewEngine {
                 firstNonNull(a.get("app:srcCompat"), a.get("android:src")));
         Drawable d = res.resolveDrawable(srcRef);
         if (d != null) iv.setImageDrawable(d);
-        Integer tint = res.resolveColor(firstNonNull(a.get("app:tint"), a.get("android:tint")));
-        if (tint != null) iv.setImageTintList(ColorStateList.valueOf(tint));
+        ColorStateList tint = res.resolveColorStateList(firstNonNull(a.get("app:tint"), a.get("android:tint")));
+        if (tint != null) iv.setImageTintList(tint);
         String st = a.get("android:scaleType");
         if (st != null) {
-            try {
-                iv.setScaleType(ImageView.ScaleType.valueOf(st.toUpperCase(Locale.ROOT)
-                        .replace("CENTER_CROP", "CENTER_CROP")
-                        .replace("FIT_XY", "FIT_XY")));
-            } catch (IllegalArgumentException ignored) {
-                switch (st) {
-                    case "centerCrop": iv.setScaleType(ImageView.ScaleType.CENTER_CROP); break;
-                    case "centerInside": iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE); break;
-                    case "fitCenter": iv.setScaleType(ImageView.ScaleType.FIT_CENTER); break;
-                    case "fitXY": iv.setScaleType(ImageView.ScaleType.FIT_XY); break;
-                    case "fitStart": iv.setScaleType(ImageView.ScaleType.FIT_START); break;
-                    case "fitEnd": iv.setScaleType(ImageView.ScaleType.FIT_END); break;
-                    case "center": iv.setScaleType(ImageView.ScaleType.CENTER); break;
-                    case "matrix": iv.setScaleType(ImageView.ScaleType.MATRIX); break;
-                }
+            switch (st) {
+                case "centerCrop": iv.setScaleType(ImageView.ScaleType.CENTER_CROP); break;
+                case "centerInside": iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE); break;
+                case "fitCenter": iv.setScaleType(ImageView.ScaleType.FIT_CENTER); break;
+                case "fitXY": iv.setScaleType(ImageView.ScaleType.FIT_XY); break;
+                case "fitStart": iv.setScaleType(ImageView.ScaleType.FIT_START); break;
+                case "fitEnd": iv.setScaleType(ImageView.ScaleType.FIT_END); break;
+                case "center": iv.setScaleType(ImageView.ScaleType.CENTER); break;
+                case "matrix": iv.setScaleType(ImageView.ScaleType.MATRIX); break;
             }
         }
         Boolean avb = res.resolveBool(a.get("android:adjustViewBounds"));
@@ -874,6 +1386,10 @@ final class LayoutPreviewEngine {
             Integer g = parseGravity(a.get("android:layout_gravity"));
             if (g != null) p.gravity = g;
             lp = p;
+        } else if (parent instanceof GridLayout) {
+            lp = new GridLayout.LayoutParams();
+            lp.width = w;
+            lp.height = h;
         } else {
             lp = new ViewGroup.MarginLayoutParams(w, h);
         }
@@ -963,6 +1479,11 @@ final class LayoutPreviewEngine {
         try { return Float.parseFloat(val.trim()); } catch (NumberFormatException e) { return null; }
     }
 
+    private static int applyAlpha(int color, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(Color.alpha(color) * alpha)));
+        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
     private static String firstNonNull(String a, String b) {
         return a != null ? a : b;
     }
@@ -972,10 +1493,272 @@ final class LayoutPreviewEngine {
         return dot >= 0 ? tag.substring(dot + 1) : tag;
     }
 
-    private static boolean isConstraintLayout(String tag) { return tag.contains("ConstraintLayout"); }
-    private static boolean isCoordinatorLayout(String tag) { return tag.contains("CoordinatorLayout"); }
-    private static boolean isDrawerLayout(String tag) { return tag.contains("DrawerLayout"); }
-    private static boolean isRecyclerView(String tag) { return tag.contains("RecyclerView"); }
+    // Known AndroidX / Material type checks (strictly excluding third-party packages).
+    private static boolean isAndroidXOrMaterial(String tag, String... exactNames) {
+        for (String n : exactNames) {
+            if (tag.equals(n)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isConstraintLayout(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.constraintlayout.widget.ConstraintLayout",
+                "android.support.constraint.ConstraintLayout");
+    }
+
+    private static boolean isConstraintHelper(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.constraintlayout.widget.Guideline",
+                "androidx.constraintlayout.widget.Barrier",
+                "androidx.constraintlayout.widget.Group",
+                "androidx.constraintlayout.helper.widget.Flow",
+                "androidx.constraintlayout.helper.widget.Layer",
+                "androidx.constraintlayout.widget.Placeholder");
+    }
+
+    private static boolean isCoordinatorLayout(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.coordinatorlayout.widget.CoordinatorLayout",
+                "android.support.design.widget.CoordinatorLayout");
+    }
+
+    private static boolean isCollapsingToolbar(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.appbar.CollapsingToolbarLayout",
+                "android.support.design.widget.CollapsingToolbarLayout");
+    }
+
+    private static boolean isDrawerLayout(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.drawerlayout.widget.DrawerLayout",
+                "android.support.v4.widget.DrawerLayout");
+    }
+
+    private static boolean isSlidingPane(String tag) {
+        return isAndroidXOrMaterial(tag, "androidx.slidingpanelayout.widget.SlidingPaneLayout");
+    }
+
+    private static boolean isSwipeRefresh(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.swiperefreshlayout.widget.SwipeRefreshLayout",
+                "android.support.v4.widget.SwipeRefreshLayout");
+    }
+
+    private static boolean isViewPager(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.viewpager.widget.ViewPager",
+                "androidx.viewpager2.widget.ViewPager2",
+                "android.support.v4.view.ViewPager");
+    }
+
+    private static boolean isNestedScrollView(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.core.widget.NestedScrollView",
+                "android.support.v4.widget.NestedScrollView");
+    }
+
+    private static boolean isRecyclerView(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.recyclerview.widget.RecyclerView",
+                "android.support.v7.widget.RecyclerView");
+    }
+
+    private static boolean isCardView(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.cardview.widget.CardView",
+                "com.google.android.material.card.MaterialCardView",
+                "android.support.v7.widget.CardView");
+    }
+
+    private static boolean isToolbar(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "Toolbar",
+                "android.widget.Toolbar",
+                "androidx.appcompat.widget.Toolbar",
+                "com.google.android.material.appbar.MaterialToolbar",
+                "android.support.v7.widget.Toolbar");
+    }
+
+    private static boolean isBottomAppBar(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.bottomappbar.BottomAppBar");
+    }
+
+    private static boolean isFab(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.floatingactionbutton.FloatingActionButton",
+                "com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton",
+                "android.support.design.widget.FloatingActionButton");
+    }
+
+    private static boolean isBottomNav(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.bottomnavigation.BottomNavigationView",
+                "com.google.android.material.navigation.NavigationBarView",
+                "android.support.design.widget.BottomNavigationView");
+    }
+
+    private static boolean isNavigationRail(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.navigationrail.NavigationRailView");
+    }
+
+    private static boolean isNavigationView(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.navigation.NavigationView",
+                "android.support.design.widget.NavigationView");
+    }
+
+    private static boolean isTabLayout(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.tabs.TabLayout",
+                "android.support.design.widget.TabLayout");
+    }
+
+    private static boolean isTabItem(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.tabs.TabItem",
+                "android.support.design.widget.TabItem");
+    }
+
+    private static boolean isChipGroup(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.chip.ChipGroup");
+    }
+
+    private static boolean isChip(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.chip.Chip");
+    }
+
+    private static boolean isToggleGroup(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.button.MaterialButtonToggleGroup");
+    }
+
+    private static boolean isTextInputLayout(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.textfield.TextInputLayout",
+                "android.support.design.widget.TextInputLayout");
+    }
+
+    private static boolean isFragment(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "fragment",
+                "androidx.fragment.app.FragmentContainerView");
+    }
+
+    private static boolean isMaterialDivider(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.divider.MaterialDivider");
+    }
+
+    private static boolean isCircularProgressIndicator(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.progressindicator.CircularProgressIndicator");
+    }
+
+    private static boolean isLinearProgressIndicator(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.progressindicator.LinearProgressIndicator");
+    }
+
+    private static boolean isSlider(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "com.google.android.material.slider.Slider",
+                "com.google.android.material.slider.RangeSlider");
+    }
+
+    private static boolean isSearchBar(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.search.SearchBar");
+    }
+
+    private static boolean isMaterialButton(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.button.MaterialButton");
+    }
+
+    private static boolean isAppCompatButton(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatButton",
+                "android.support.v7.widget.AppCompatButton");
+    }
+
+    private static boolean isAppCompatEditText(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatEditText",
+                "com.google.android.material.textfield.TextInputEditText",
+                "android.support.v7.widget.AppCompatEditText");
+    }
+
+    private static boolean isAppCompatTextView(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatTextView",
+                "com.google.android.material.textview.MaterialTextView",
+                "android.support.v7.widget.AppCompatTextView");
+    }
+
+    private static boolean isAppCompatImageButton(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatImageButton",
+                "android.support.v7.widget.AppCompatImageButton");
+    }
+
+    private static boolean isAppCompatImageView(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatImageView",
+                "android.support.v7.widget.AppCompatImageView");
+    }
+
+    private static boolean isShapeableImageView(String tag) {
+        return isAndroidXOrMaterial(tag, "com.google.android.material.imageview.ShapeableImageView");
+    }
+
+    private static boolean isSwitchCompat(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.SwitchCompat",
+                "com.google.android.material.materialswitch.MaterialSwitch",
+                "com.google.android.material.switchmaterial.SwitchMaterial",
+                "android.support.v7.widget.SwitchCompat");
+    }
+
+    private static boolean isAppCompatCheckBox(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatCheckBox",
+                "com.google.android.material.checkbox.MaterialCheckBox",
+                "android.support.v7.widget.AppCompatCheckBox");
+    }
+
+    private static boolean isAppCompatRadioButton(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatRadioButton",
+                "com.google.android.material.radiobutton.MaterialRadioButton",
+                "android.support.v7.widget.AppCompatRadioButton");
+    }
+
+    private static boolean isAppCompatSpinner(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatSpinner",
+                "android.support.v7.widget.AppCompatSpinner");
+    }
+
+    private static boolean isAppCompatRatingBar(String tag) {
+        return isAndroidXOrMaterial(tag, "androidx.appcompat.widget.AppCompatRatingBar");
+    }
+
+    private static boolean isAppCompatSeekBar(String tag) {
+        return isAndroidXOrMaterial(tag, "androidx.appcompat.widget.AppCompatSeekBar");
+    }
+
+    private static boolean isAppCompatSearchView(String tag) {
+        return isAndroidXOrMaterial(tag, "androidx.appcompat.widget.SearchView");
+    }
+
+    private static boolean isAppCompatAutoComplete(String tag) {
+        return isAndroidXOrMaterial(tag,
+                "androidx.appcompat.widget.AppCompatAutoCompleteTextView",
+                "com.google.android.material.textfield.MaterialAutoCompleteTextView");
+    }
+
+    private static boolean isAppCompatMultiAutoComplete(String tag) {
+        return isAndroidXOrMaterial(tag, "androidx.appcompat.widget.AppCompatMultiAutoCompleteTextView");
+    }
+
+    private static boolean isAndroidXGridLayout(String tag) {
+        return isAndroidXOrMaterial(tag, "androidx.gridlayout.widget.GridLayout");
+    }
 
     private int dp(int v) {
         return Math.round(v * density);
