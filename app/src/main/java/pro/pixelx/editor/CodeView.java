@@ -1244,7 +1244,10 @@ public class CodeView extends View {
         return true;
     }
 
-    @Override public boolean onCheckIsTextEditor() { return true; }\n\n    @Override public InputConnection onCreateInputConnection(EditorInfo out) {\n        out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+    @Override public boolean onCheckIsTextEditor() { return true; }
+
+    @Override public InputConnection onCreateInputConnection(EditorInfo out) {
+        out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
         out.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
         return new BaseInputConnection(this, false) {
