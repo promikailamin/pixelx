@@ -584,8 +584,9 @@ public final class EditorActivity extends Activity {
             case "java": language = CodeFormatter.Language.JAVA; break;
             case "kt": case "kts": language = CodeFormatter.Language.KOTLIN; break;
             case "xml": language = CodeFormatter.Language.XML; break;
+            case "json": language = CodeFormatter.Language.JSON; break;
             default:
-                Ui.snack(this, "The formatter handles Java, Kotlin and XML");
+                Ui.snack(this, "The formatter handles Java, Kotlin, XML and JSON");
                 return;
         }
         CodeView view = tab.view;

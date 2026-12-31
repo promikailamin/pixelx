@@ -164,15 +164,15 @@ public final class ProjectConfig {
                 ? new String(Files2.read_all(new FileInputStream(config)), StandardCharsets.UTF_8).trim() : "{}";
         StringBuilder array = new StringBuilder("\"dependencies\": [");
         for (int i = 0; i < list.size(); i++) {
-            array.append(i == 0 ? "\n    \"" : ",\n    \"").append(list.get(i)).append('"');
+            array.append(i == 0 ? "\n        \"" : ",\n        \"").append(list.get(i)).append('"');
         }
-        array.append(list.isEmpty() ? "]" : "\n  ]");
+        array.append(list.isEmpty() ? "]" : "\n    ]");
         Matcher m = Pattern.compile("\"dependencies\"\\s*:\\s*\\[[^\\]]*\\]").matcher(json);
         if (m.find()) {
             json = json.substring(0, m.start()) + array + json.substring(m.end());
         } else if (json.startsWith("{")) {
             String rest = json.substring(1).trim();
-            json = "{\n  " + array + (rest.equals("}") ? "\n" : ",\n  ") + rest;
+            json = "{\n    " + array + (rest.equals("}") ? "\n" : ",\n    ") + rest;
         } else {
             throw new IOException("config.json is not a JSON object");
         }

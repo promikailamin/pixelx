@@ -76,9 +76,9 @@ public final class Projects {
         for (int i = 2; dir.exists(); i++) dir = new File(root, base + " " + i);
         if (!dir.mkdirs()) throw new IOException("Could not create " + dir);
 
-        write(new File(dir, "config.json"), "{\n  \"package\": \"" + pkg + "\",\n"
-                + "  \"versionCode\": 1,\n  \"versionName\": \"1.0\",\n"
-                + "  \"minSdk\": 23,\n  \"targetSdk\": 34,\n  \"androidx\": " + androidx + "\n}\n");
+        write(new File(dir, "config.json"), "{\n    \"package\": \"" + pkg + "\",\n"
+                + "    \"versionCode\": 1,\n    \"versionName\": \"1.0\",\n"
+                + "    \"minSdk\": 23,\n    \"targetSdk\": 34,\n    \"androidx\": " + androidx + "\n}\n");
 
         String theme = androidx ? "@style/Theme.AppCompat.DayNight" : "@android:style/Theme.DeviceDefault";
         write(new File(dir, "AndroidManifest.xml"),
@@ -160,9 +160,9 @@ public final class Projects {
             json = m.replaceFirst("\"$1\": " + on);
         } else if (json.startsWith("{")) {
             String rest = json.substring(1).trim();
-            json = "{\n  \"androidx\": " + on + (rest.equals("}") ? "\n" : ",\n  ") + rest;
+            json = "{\n    \"androidx\": " + on + (rest.equals("}") ? "\n" : ",\n    ") + rest;
         } else {
-            json = "{\n  \"androidx\": " + on + "\n}";
+            json = "{\n    \"androidx\": " + on + "\n}";
         }
         write(file, json + "\n");
     }
