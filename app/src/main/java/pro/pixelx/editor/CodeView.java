@@ -242,6 +242,50 @@ public class CodeView extends View {
             if (marks.indexOfKey(i) >= 0)          // a short slim line at the left edge
                 g.drawRect(0, i * lh - sy + lh / 2 - dp, cw * 0.8f, i * lh - sy + lh / 2 + dp, p);
         }
+        drawScrollbars(g, gw);
+    }
+
+    /** Draws the vertical scrollbar on the right and the horizontal scrollbar at the bottom. */
+    private void drawScrollbars(Canvas g, float gw) {
+        float w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        float mx = maxX(), my = maxY();
+        boolean hasV = my > 0f, hasH = mx > 0f;
+        if (!hasV && !hasH) return;
+
+        float bar = 3.5f * dp, margin = 2f * dp, corner = bar / 2f;
+        float reserve = bar + margin * 3f;
+
+        if (hasV) {
+            float top = margin;
+            float bottom = h - (hasH ? reserve : margin);
+            float trackH = Math.max(0f, bottom - top);
+            float contentH = lines.size() * lh() + 20f * dp;
+            float thumbH = Math.max(24f * dp, Math.min(trackH, trackH * (h / Math.max(1f, contentH))));
+            float ratio = Math.max(0f, Math.min(1f, sy / my));
+            float thumbTop = top + (trackH - thumbH) * ratio;
+            float right = w - margin, left = right - bar;
+            p.setColor(0x18FFFFFF);
+            g.drawRoundRect(left, top, right, bottom, corner, corner, p);
+            p.setColor(0x70FFFFFF);
+            g.drawRoundRect(left, thumbTop, right, thumbTop + thumbH, corner, corner, p);
+        }
+
+        if (hasH) {
+            float left = gw + margin;
+            float right = w - (hasV ? reserve : margin);
+            float trackW = Math.max(0f, right - left);
+            float viewW = Math.max(1f, w - gw);
+            float contentW = mx + viewW;
+            float thumbW = Math.max(24f * dp, Math.min(trackW, trackW * (viewW / Math.max(1f, contentW))));
+            float ratio = Math.max(0f, Math.min(1f, sx / mx));
+            float thumbLeft = left + (trackW - thumbW) * ratio;
+            float bottom = h - margin, top = bottom - bar;
+            p.setColor(0x18FFFFFF);
+            g.drawRoundRect(left, top, right, bottom, corner, corner, p);
+            p.setColor(0x70FFFFFF);
+            g.drawRoundRect(thumbLeft, top, thumbLeft + thumbW, bottom, corner, corner, p);
+        }
     }
 
     /** @param found line numbers from 0 and whether each is an error */
@@ -261,8 +305,7 @@ public class CodeView extends View {
 
     /** Puts the cursor on a line (from 0) and scrolls to it, also before the first layout. */
     public void goTo(int line, int column) {
-        if (getWidth() == 0) { post(() -> goTo(line, column)); return; }
-        row = Math.max(0, Math.min(lines.size() - 1, line));
+        if (getWidth() == 0) { post(() -> goTo(line, column)); return; }\n        row = Math.max(0, Math.min(lines.size() - 1, line));
         col = Math.max(0, Math.min(lines.get(row).length(), column));
         sel = false;
         composing = 0;
@@ -1260,8 +1303,7 @@ public class CodeView extends View {
                 replace(composing, 0, t.toString());
                 composing = t.length(); suggest(); return true;
             }
-            @Override public boolean performContextMenuAction(int id) { return command(id); }
-            @Override public CharSequence getSelectedText(int flags) { return hasSel() ? selected() : null; }
+            @Override public boolean performContextMenuAction(int id) { return command(id); }\n            @Override public CharSequence getSelectedText(int flags) { return hasSel() ? selected() : null; }
             @Override public boolean finishComposingText() { composing = 0; return true; }
             @Override public boolean deleteSurroundingText(int before, int after) {
                 for (int i = 0; i < before; i++) backspace();
