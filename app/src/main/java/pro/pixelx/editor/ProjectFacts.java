@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 /**
  * What the project's other classes offer, written the way PixelX AI saw it in training:
  * {@code // class UserStore: List<User> items, void save(User user)}.
- * The twin is pxai/context.py in the pixelx_ai repository: keep both in step.
+ * The twin is plugins/ai/pxai/context.py: keep both in step.
  */
 final class ProjectFacts {
     private static final Pattern CLASS = Pattern.compile("\\b(?:class|interface|enum|record)\\s+(\\w+)");

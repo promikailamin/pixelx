@@ -20,7 +20,7 @@ import pro.pixelx.pipeline.NativeBuild;
 import pro.pixelx.project.Projects;
 
 /**
- * The separate "PixelX NDK" app (repository pixelx_ndk). Its tools run from where Android
+ * The separate "PixelX NDK" app (plugins/ndk in this repository). Its tools run from where Android
  * installed them; its headers and libraries are unpacked into PixelX's own files.
  */
 public final class NdkPlugin {

@@ -15,7 +15,7 @@ import java.util.function.Consumer;
 
 import dalvik.system.PathClassLoader;
 
-/** The separate "PixelX AI" app (repository pixelx_ai): a small model that writes what comes next. */
+/** The separate "PixelX AI" app (plugins/ai in this repository): a small model that writes what comes next. */
 public final class AiPlugin {
     private static final String PACKAGE = "pro.pixelx.ai";
     private static final ExecutorService THREAD = Executors.newSingleThreadExecutor(r -> {

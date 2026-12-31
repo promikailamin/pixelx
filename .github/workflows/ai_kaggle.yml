@@ -83,7 +83,7 @@ jobs:
         run: |
           kaggle kernels output "$KERNEL" -p out
           test -f out/checkpoint.pt
-          TAG=model          # one model: every stage upgrades it
+          TAG=pixelx_model   # one model: every stage upgrades it
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "${{ github.repository }}" --title "PixelX AI model ($TAG)" --notes "The PixelX AI model." --latest=false
           gh release upload "$TAG" --repo "${{ github.repository }}" out/pixelx-ai.bin out/checkpoint.pt out/report.json --clobber

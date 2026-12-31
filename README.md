@@ -69,7 +69,7 @@ version wins. After one download, builds work offline. Library manifests are mer
 `"replace"` work), and files inside their jars are packaged. Not supported: `+` and SNAPSHOT versions.
 
 ## C and C++
-Needs the **PixelX NDK** plugin ([pixelx_ndk](https://github.com/promikailamin/pixelx_ndk)). See
+Needs the **PixelX NDK** plugin ([plugins/ndk](plugins/ndk)). See
 [C and C++ in the project guide](docs/PROJECT_SETUP.md#c-and-c).
 
 ## APK size
