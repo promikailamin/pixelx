@@ -92,6 +92,10 @@ jobs:
           PIXELX_KEYSTORE_PASSWORD: ${{ secrets.PIXELX_KEYSTORE_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
 
+      # A method that newer Android added compiles fine and then crashes older phones.
+      - name: Check for calls that older phones do not have
+        run: ./gradlew :app:lintRelease --no-daemon
+
       # Resolves real libraries, which also checks their POMs and Gradle metadata.
       - name: Test the dependency downloader
         run: |

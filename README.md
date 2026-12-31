@@ -125,7 +125,8 @@ the project folder.
 | `excludeResources` | files in library jars to leave out, e.g. `["META-INF/*.txt"]` |
 | `androidJar` | your own `android.jar` for the build (completion keeps the bundled one) |
 | `abiFilters` | ABIs to package, e.g. `["arm64-v8a"]` |
-| `jniDir`, `libraryName` | native sources (`jni`); library name without CMake (`app`) |
+| `jniDir`, `libraryName` | native sources (`jni`); library name without CMake (what `System.loadLibrary` asks for, else the only source file's name, else `app`) |
+| `nativeLibraries` | several libraries without CMake: `{"engine": ["engine.cpp"], "audio": ["audio/"]}` |
 | `cFlags`, `cppFlags`, `ldFlags`, `cStandard`, `cppStandard` | compiler settings (`c17`, `c++17`) |
 | `cmakeArgs` | extra CMake arguments, e.g. `["-DUSE_X=ON"]` |
 | `aapt2Args`, `ecjArgs` | extra tool arguments |

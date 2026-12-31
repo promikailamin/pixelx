@@ -249,8 +249,14 @@ public final class Pipeline {
         if (native_code) {
             step("NDK: build C/C++");
             if (c.ndk == null) throw new BuildException("This project has C/C++: PixelX NDK is needed.");
+            NativeBuild.Options native_options = NativeBuild.Options.of(config);
+            if (native_options.name == null && native_options.libraries.isEmpty()) {
+                native_options.name = NativeBuild.library_name(
+                        config.files(c.project_dir, "sourceDirs", "java", "kotlin"),
+                        config.files(c.project_dir, "jniLibsDirs", "jniLibs"), jni);
+            }
             NativeBuild.build(c.ndk, jni, native_libs, new File(c.work_dir, "cmake"),
-                    NativeBuild.Options.of(config), log, c.cancel);
+                    options, log, c.cancel);
         }
 
         // 4. package + align
