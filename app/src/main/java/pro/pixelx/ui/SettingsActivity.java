@@ -2,6 +2,7 @@ package pro.pixelx.ui;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.widget.LinearLayout;
 import android.widget.Switch;
@@ -33,6 +34,12 @@ public class SettingsActivity extends Activity {
         super.onResume();                  // a plugin may have been turned on, off or installed
         list.removeAllViews();
         fill();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        UpdaterSheet.onActivityResult(this, requestCode, resultCode);
     }
 
     private void fill() {

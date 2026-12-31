@@ -56,6 +56,10 @@ public final class UpdaterSheet {
             "https://api.github.com/repos/promikailamin/pixelx/releases/tags/latest";
     private static final String CHANNEL_ID = "pixelx_updates";
     private static final int REQ_NOTIF = 4201;
+    public static final int REQ_INSTALL_PERMISSION = 4202;
+
+    private static UpdaterSheet activeSheet;
+    private static File pendingApk;
 
     private static final class EntryDef {
         final String key;
@@ -115,6 +119,33 @@ public final class UpdaterSheet {
     public static void show(Ui ui) {
         UpdaterSheet sheet = new UpdaterSheet(ui);
         sheet.open();
+    }
+
+    /**
+     * Call from the host Activity's onActivityResult so an APK that finished downloading before
+     * "install unknown apps" was granted opens the installer immediately once permission is given.
+     */
+    public static boolean onActivityResult(Activity activity, int requestCode, int resultCode) {
+        if (requestCode != REQ_INSTALL_PERMISSION) return false;
+        File apk = pendingApk;
+        UpdaterSheet sheet = activeSheet;
+        pendingApk = null;
+        activeSheet = null;
+        if (apk == null || !apk.isFile()) return true;
+        if (activity.getPackageManager().canRequestPackageInstalls()) {
+            if (sheet != null && sheet.activity == activity && !activity.isFinishing() && !activity.isDestroyed()) {
+                sheet.statusLine.setText("Opening installer…");
+                sheet.installApk(apk);
+            } else {
+                launchInstaller(activity, apk, null);
+            }
+        } else {
+            if (sheet != null && sheet.activity == activity && sheet.statusLine != null) {
+                sheet.statusLine.setText("Install permission not granted");
+            }
+            Ui.snack(activity, "Install permission not granted");
+        }
+        return true;
     }
 
     private void open() {
@@ -429,20 +460,30 @@ public final class UpdaterSheet {
     }
 
     private void installApk(File apk) {
+        if (!activity.getPackageManager().canRequestPackageInstalls()) {
+            pendingApk = apk;
+            activeSheet = this;
+            if (statusLine != null) statusLine.setText("Allow \"install unknown apps\" to continue…");
+            Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + activity.getPackageName()));
+            activity.startActivityForResult(perm, REQ_INSTALL_PERMISSION);
+            return;
+        }
+        pendingApk = null;
+        activeSheet = null;
+        launchInstaller(activity, apk, statusLine);
+    }
+
+    private static void launchInstaller(Activity activity, File apk, TextView statusLine) {
         try {
-            if (!activity.getPackageManager().canRequestPackageInstalls()) {
-                Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + activity.getPackageName()));
-                activity.startActivity(perm);
-                return;
-            }
             Uri uri = FileProvider.getUriForFile(activity, "pro.pixelx.files", apk);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(uri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(intent);
         } catch (Throwable e) {
-            statusLine.setText("Install failed: " + e.getMessage());
+            if (statusLine != null) statusLine.setText("Install failed: " + e.getMessage());
+            Ui.snack(activity, "Install failed: " + e.getMessage());
         }
     }
 

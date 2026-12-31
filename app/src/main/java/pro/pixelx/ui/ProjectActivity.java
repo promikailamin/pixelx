@@ -12,8 +12,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.FileObserver;
@@ -54,7 +52,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
@@ -141,6 +138,12 @@ public final class ProjectActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (left != null) refresh();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        Installer.onActivityResult(this, requestCode, resultCode);
     }
 
     @Override
@@ -480,8 +483,8 @@ public final class ProjectActivity extends Activity {
         private final SimpleDateFormat date = new SimpleDateFormat("yy-MM-dd HH:mm", Locale.ROOT);
         /** Not empty means this side is selecting: a tap then selects instead of opening. */
         final Set<File> selected = new LinkedHashSet<>();
-        private final Map<View, Runnable> rippleReleases = new WeakHashMap<>();
-        private final Map<View, String> boundPaths = new WeakHashMap<>();
+        private File highlighted;
+        private Runnable clearHighlight;
         private File anchor;       // where a swipe's range starts
         File dir;
 
@@ -604,10 +607,11 @@ public final class ProjectActivity extends Activity {
         private void show(File next) {
             File previous = dir;
             selected.clear();
+            clearPreviousHighlight();
             dir = next;
             load();
             if (previous != null && next.equals(previous.getParentFile())) {
-                pulse(previous);
+                highlightPrevious(previous);
             } else {
                 list.setSelection(0);
             }
@@ -615,36 +619,30 @@ public final class ProjectActivity extends Activity {
             watch();
         }
 
-        private void cancelRippleRelease(View row) {
-            Runnable pending = rippleReleases.remove(row);
-            if (pending != null) row.removeCallbacks(pending);
+        private void clearPreviousHighlight() {
+            if (clearHighlight != null) {
+                main.removeCallbacks(clearHighlight);
+                clearHighlight = null;
+            }
+            highlighted = null;
         }
 
-        /** Briefly ripples the folder row we just navigated back from. */
-        private void pulse(File target) {
+        /** Highlights the folder row we just navigated back from with a flat 10% opacity layer. */
+        private void highlightPrevious(File target) {
             int index = entries.indexOf(target);
             if (index < 0) {
                 list.setSelection(0);
                 return;
             }
+            highlighted = target;
             list.setSelection(index);
-            list.post(() -> {
-                int first = list.getFirstVisiblePosition();
-                int last = list.getLastVisiblePosition();
-                if (index < first || index > last) return;
-                View row = list.getChildAt(index - first);
-                if (row == null || !(row.getForeground() instanceof RippleDrawable)) return;
-                cancelRippleRelease(row);
-                RippleDrawable ripple = (RippleDrawable) row.getForeground();
-                ripple.setHotspot(row.getWidth() / 2f, row.getHeight() / 2f);
-                ripple.setState(new int[]{android.R.attr.state_pressed, android.R.attr.state_enabled});
-                Runnable release = () -> {
-                    rippleReleases.remove(row);
-                    ripple.setState(new int[0]);
-                };
-                rippleReleases.put(row, release);
-                row.postDelayed(release, 180);
-            });
+            notifyDataSetChanged();
+            clearHighlight = () -> {
+                highlighted = null;
+                clearHighlight = null;
+                notifyDataSetChanged();
+            };
+            main.postDelayed(clearHighlight, 600);
         }
 
         void go(File next) {
@@ -684,16 +682,10 @@ public final class ProjectActivity extends Activity {
             File file = entries.get(position);
             row.setTranslationX(0);
             row.setAlpha(1f);
-            row.setBackgroundColor(file != null && selected.contains(file) ? ui.color(R.color.selected) : 0);
-            String key = file == null ? ".." : file.getPath();
-            String prevKey = boundPaths.put(row, key);
-            if (prevKey != null && !prevKey.equals(key)) {
-                cancelRippleRelease(row);
-                if (row.getForeground() != null) {
-                    row.getForeground().setState(new int[0]);
-                    row.getForeground().jumpToCurrentState();
-                }
-            }
+            int bg = 0;
+            if (file != null && selected.contains(file)) bg = ui.color(R.color.selected);
+            else if (file != null && file.equals(highlighted)) bg = ui.color(R.color.ripple_file);
+            row.setBackgroundColor(bg);
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
             if (!folder && isImage(file.getName())) {
