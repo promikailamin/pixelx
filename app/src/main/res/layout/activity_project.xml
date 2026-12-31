@@ -18,18 +18,32 @@
             android:contentDescription="@string/menu" />
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-        <ListView android:id="@+id/left" android:layout_width="0dp" android:layout_height="match_parent"
-            android:layout_weight="1" android:divider="@null" />
+        <pro.pixelx.ui.PaneLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ListView android:id="@+id/left" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:divider="@null" />
+        </pro.pixelx.ui.PaneLayout>
         <View android:layout_width="4dp" android:layout_height="match_parent" android:background="@drawable/shadow_divider_left" />
-        <ListView android:id="@+id/right" android:layout_width="0dp" android:layout_height="match_parent"
-            android:layout_weight="1" android:divider="@null" />
+        <pro.pixelx.ui.PaneLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ListView android:id="@+id/right" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:divider="@null" />
+        </pro.pixelx.ui.PaneLayout>
     </LinearLayout>
     <View android:layout_width="match_parent" android:layout_height="4dp" android:background="@drawable/shadow_divider_up" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:id="@+id/bar_normal" android:layout_width="match_parent" android:layout_height="wrap_content">
         <ImageView android:id="@+id/previous" style="@style/BarButton" android:src="@drawable/ic_left" android:contentDescription="@string/back" />
         <ImageView android:id="@+id/next" style="@style/BarButton" android:src="@drawable/ic_right" android:contentDescription="@string/forward" />
         <ImageView android:id="@+id/add" style="@style/BarButton" android:src="@drawable/ic_add" android:contentDescription="@string/add" />
         <ImageView android:id="@+id/swap" style="@style/BarButton" android:src="@drawable/ic_swap" android:contentDescription="@string/swap" />
         <ImageView android:id="@+id/up" style="@style/BarButton" android:src="@drawable/ic_up" android:contentDescription="@string/up" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/bar_select" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:visibility="gone">
+        <ImageView android:id="@+id/select_all" style="@style/BarButton" android:src="@drawable/ic_select_all" android:contentDescription="Select all" />
+        <ImageView android:id="@+id/select_invert" style="@style/BarButton" android:src="@drawable/ic_select_invert" android:contentDescription="Invert selection" />
+        <ImageView android:id="@+id/select_close" style="@style/BarButton" android:src="@drawable/ic_select_close" android:contentDescription="Stop selecting" />
+        <ImageView android:id="@+id/select_range" style="@style/BarButton" android:src="@drawable/ic_select_range" android:contentDescription="Select range" />
+        <ImageView android:id="@+id/select_type" style="@style/BarButton" android:src="@drawable/ic_select_type" android:contentDescription="Select same type" />
     </LinearLayout>
 </LinearLayout>

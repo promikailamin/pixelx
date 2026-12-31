@@ -15,7 +15,7 @@ final class Installer {
 
     static void install(Activity activity, File apk) {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
-            Ui.toast(activity, "Allow \"install unknown apps\", then tap Install again.");
+            Ui.snack(activity, "Allow \"install unknown apps\", then tap Install again.");
             activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + activity.getPackageName())));
             return;
@@ -26,7 +26,7 @@ final class Installer {
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (IllegalArgumentException e) {
-            Ui.toast(activity, "Can't install a file from that folder");
+            Ui.snack(activity, "Can't install a file from that folder");
         }
     }
 }
