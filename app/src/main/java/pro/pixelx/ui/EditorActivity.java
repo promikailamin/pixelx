@@ -32,9 +32,16 @@ import codeformatter.CodeFormatter;
 import pro.pixelx.Builder;
 import pro.pixelx.ProjectCheck;
 import pro.pixelx.Settings;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.function.Consumer;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.analysis.Analyzer;
 import pro.pixelx.analysis.Problem;
+import pro.pixelx.analysis.QuickFix;
 import pro.pixelx.R;
 import pro.pixelx.editor.AndroidIndex;
 import pro.pixelx.editor.CodeView;
@@ -271,14 +278,59 @@ public final class EditorActivity extends Activity {
         message.setVisibility(out.length() == 0 ? View.GONE : View.VISIBLE);
         message.setText(out);
         message.setTextColor(error ? 0xFFFF6B6B : 0xFFFFC107);
-        boolean fixable = error && file != null && file.getName().endsWith(".java") && settings.ai()
-                && AiPlugin.fixes(this);
-        if (fixable) message.setText(out.append("\nTap to fix with AI"));
+        // A class that is only missing its import needs no model.
+        Set<String> imports = error && file != null && file.getName().endsWith(".java")
+                ? missingImports() : Collections.emptySet();
+        if (!imports.isEmpty()) {
+            message.setText(out.append("\nTap to add ").append(imports.size() == 1 ? "the import" : imports.size() + " imports"));
+            message.setOnClickListener(v -> tab.view.addImports(imports));
+            message.setClickable(true);
+            return;
+        }
+        boolean java = error && file != null && file.getName().endsWith(".java");
+        // Rules may know the answer even without PixelX AI.
+        boolean rules = java && !rulesFor(tab, tab.view.line()).isEmpty();
+        boolean fixable = rules || java && settings.ai() && AiPlugin.fixes(this);
+        if (fixable) message.setText(out.append("\nTap to fix"));
         message.setOnClickListener(fixable ? v -> fix() : null);
         message.setClickable(fixable);
     }
 
-    /** Asks PixelX AI for the marked line again, and offers only what the checker accepts. */
+    private static final Pattern UNRESOLVED = Pattern.compile("^([A-Z]\\w*) cannot be resolved");
+
+    /** Every class the file names without importing it, if the cursor's line is one of those places. */
+    private Set<String> missingImports() {
+        Set<String> all = new LinkedHashSet<>();
+        boolean here = false;
+        for (Problem p : tab.problems) {
+            Matcher m = UNRESOLVED.matcher(p.message);
+            if (!p.error || !m.find()) continue;
+            String full = tab.view.importFor(m.group(1));
+            if (full == null || full.startsWith("java.lang.")) continue;
+            all.add(full);
+            here |= p.line - 1 == tab.view.line();
+        }
+        return here ? all : Collections.emptySet();
+    }
+
+    /** The error of a line that the checker reported first. */
+    private static String errorOf(List<Problem> problems, int at) {
+        for (Problem p : problems) if (p.error && p.line - 1 == at) return p.message;
+        return "";
+    }
+
+    private List<String> rulesFor(Tab on, int at) {
+        String message = errorOf(on.problems, at);
+        if (message.isEmpty()) return Collections.emptyList();
+        String wrong = QuickFix.unknown(message);
+        Set<String> names = wrong == null ? Collections.emptySet() : on.view.similarNames(at, wrong);
+        return QuickFix.of(on.view.lineText(at), message, names);
+    }
+
+    /**
+     * Tries what the rules propose, then what PixelX AI does, and offers the first line the checker
+     * accepts.
+     */
     private void fix() {
         Tab on = tab;
         File of = file;
@@ -287,15 +339,20 @@ public final class EditorActivity extends Activity {
         String broken = on.view.lineText(at);
         List<Problem> before = on.problems;
         String[] lines = text.split("\n", -1);
-        StringBuilder prefix = new StringBuilder();
+        StringBuilder prefix = new StringBuilder(), after = new StringBuilder();
         for (int i = 0; i < at; i++) prefix.append(lines[i]).append('\n');
+        for (int i = at + 1; i < Math.min(lines.length, at + 12); i++) after.append(lines[i]).append('\n');
         String indent = broken.substring(0, broken.length() - broken.replaceAll("^\\s+", "").length());
-        Ui.toast(this, "Looking for a fix ...");
-        AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, found -> {
+        List<String> rules = rulesFor(on, at);
+
+        Consumer<String[]> verify = found -> {
             if (isFinishing() || checker.isShutdown()) return;
             checker.execute(() -> {
+                List<String> candidates = new ArrayList<>(rules);
+                // The model's lines must still say what the broken one said.
+                for (String line : found) if (keepsMeaning(broken, line)) candidates.add(line);
                 String good = null;
-                for (String candidate : found) {
+                for (String candidate : candidates) {
                     String line = indent + candidate.trim();
                     if (line.equals(broken)) continue;
                     lines[at] = line;
@@ -313,7 +370,33 @@ public final class EditorActivity extends Activity {
                 String result = good;
                 main.post(() -> offer(on, at, broken, text, result));
             });
-        });
+        };
+        Ui.toast(this, "Looking for a fix ...");
+        if (settings.ai() && AiPlugin.fixes(this)) {
+            AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, after.toString(),
+                    QuickFix.code(errorOf(before, at)), verify);
+        } else {
+            verify.accept(new String[0]);
+        }
+    }
+
+    private static final Pattern NAME = Pattern.compile("[A-Za-z_]\\w+");
+
+    /**
+     * A line that compiles is not yet a fix: every name of the broken line has to be in it, give or
+     * take a typing mistake. Otherwise the model could "fix" a line by writing a different one.
+     */
+    private static boolean keepsMeaning(String broken, String candidate) {
+        List<String> names = new ArrayList<>();
+        for (Matcher m = NAME.matcher(candidate); m.find(); ) names.add(m.group().toLowerCase(Locale.ROOT));
+        for (Matcher m = NAME.matcher(broken); m.find(); ) {
+            String name = m.group().toLowerCase(Locale.ROOT);
+            int allowed = name.length() < 4 ? 1 : 2;
+            boolean kept = false;
+            for (String other : names) kept |= QuickFix.distance(name, other) <= allowed;
+            if (!kept) return false;
+        }
+        return true;
     }
 
     /** The line has no error any more, and no new error appeared elsewhere. */

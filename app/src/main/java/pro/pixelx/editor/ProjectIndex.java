@@ -280,6 +280,44 @@ final class ProjectIndex {
 
     /** Read again after a moment, so a layout or string added elsewhere shows up. */
     /** For PixelX AI: one line per layout the code uses, "// layout name: Type id=x, ...". */
+    /** The class of android.jar or a library that a simple name most likely means, or null. */
+    String importFor(String name) {
+        AndroidIndex android = AndroidIndex.get();
+        String full = android == null ? null
+                : android.resolve(name, Collections.emptyMap(), Collections.emptyList(), androidx);
+        return full == null || full.indexOf('.') < 0 ? null : full;
+    }
+
+    private static final Pattern NAMES = Pattern.compile("[A-Za-z_]\\w*");
+
+    /**
+     * Names that could have been meant where a line has an unknown one: the file's own, the members
+     * of what stands before the dot, the project's classes and similar classes of android.jar.
+     */
+    Set<String> similar(List<String> lines, int row, String wrong, String file) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String line : lines) for (Matcher m = NAMES.matcher(line); m.find(); ) out.add(m.group());
+        Context c = new Context(lines, file);
+        String line = lines.get(row);
+        int at = line.indexOf(wrong);
+        String type = c.enclosing;
+        if (at > 0 && line.charAt(at - 1) == '.') {
+            List<String> before = chain(line.substring(0, at - 1));
+            type = before.isEmpty() ? null : typeOf(c, before, new boolean[1]);
+        }
+        java.util.function.Predicate<String> near = n -> Math.abs(n.length() - wrong.length()) <= 2
+                && pro.pixelx.analysis.QuickFix.distance(n.toLowerCase(Locale.ROOT), wrong.toLowerCase(Locale.ROOT)) <= 2;
+        if (type != null) for (Sym s : members(c, type, near, null)) out.add(s.name);
+        for (Sym s : c.all) if (s.kind == 'c') out.add(s.name);
+        AndroidIndex android = AndroidIndex.get();
+        if (android != null && Character.isUpperCase(wrong.charAt(0)))
+            for (String full : android.classesStarting(wrong.substring(0, 1), Integer.MAX_VALUE, androidx)) {
+                String name = full.substring(full.lastIndexOf('.') + 1);
+                if (near.test(name)) out.add(name);
+            }
+        return out;
+    }
+
     private Map<String, List<String>> classes;
     private Object classesOf;
     private String classesWithout;
