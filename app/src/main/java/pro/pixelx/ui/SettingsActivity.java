@@ -46,6 +46,7 @@ public class SettingsActivity extends Activity {
         header("Editor");
         toggle("Close brackets and quotes", Settings.AUTO_CLOSE);
         toggle("Symbol bar", Settings.SYMBOL_BAR);
+        toggle("Show tabs", Settings.SHOW_TABS);
         choice("Text size", Settings.TEXT_SIZE, 14,
                 new int[]{12, 14, 17, 20}, new String[]{"Small", "Normal", "Large", "Extra large"});
         choice("Files kept in tabs", Settings.TABS, 10,

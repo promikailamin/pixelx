@@ -21,7 +21,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A build log shown like the code editor, but only to read: line numbers, colors, no wrapping,
+ * A read-only build log with colors, no wrapping, no side gutter,
  * panning with a finger and zooming with two. A long press copies a line.
  */
 public final class LogView extends View {
@@ -108,12 +108,12 @@ public final class LogView extends View {
             }
 
             @Override public boolean onScale(ScaleGestureDetector d) {
-                float x = sx + fx - gutter(), y = sy + fy, old = size;
+                float x = sx + fx, y = sy + fy, old = size;
                 size = Math.max(7 * dp, Math.min(32 * dp, size * d.getScaleFactor()));
                 float k = size / old;
                 fx = d.getFocusX();
                 fy = d.getFocusY();
-                sx = x * k - (fx - gutter());
+                sx = x * k - fx;
                 sy = y * k - fy;
                 clamp();
                 follow = sy >= maxY() - lh();
@@ -202,9 +202,7 @@ public final class LogView extends View {
         return p.measureText("M");
     }
 
-    private float gutter() { return cw() * (String.valueOf(lines.size()).length() + 2); }
-
-    private float maxX() { return Math.max(0, gutter() + longest * cw() - getWidth() * 0.75f); }
+    private float maxX() { return Math.max(0, longest * cw() - getWidth() * 0.75f); }
 
     private float maxY() { return Math.max(0, lines.size() * lh() - getHeight() + lh()); }
 
@@ -220,16 +218,16 @@ public final class LogView extends View {
 
     @Override
     protected void onDraw(Canvas g) {
-        g.drawColor(Theme.BG);
-        float lh = lh(), cw = cw(), gw = gutter(), base = (lh - p.ascent() - p.descent()) / 2;
+        float lh = lh(), base = (lh - p.ascent() - p.descent()) / 2;
+        cw(); // ensure paint text size is set
         int first = Math.max(0, (int) (sy / lh));
         int last = Math.min(lines.size() - 1, (int) ((sy + getHeight()) / lh));
         g.save();
-        g.clipRect(gw, 0, getWidth(), getHeight());
+        g.clipRect(0, 0, getWidth(), getHeight());
         for (int i = first; i <= last; i++) {
             Line line = lines.get(i);
             p.setFakeBoldText(line.bold);
-            float x = gw - sx, y = i * lh - sy + base;
+            float x = -sx, y = i * lh - sy + base;
             String s = line.text;
             for (int a = 0, b; a < s.length() && x < getWidth(); a = b) {
                 b = a + 1;
@@ -244,13 +242,6 @@ public final class LogView extends View {
         }
         p.setFakeBoldText(false);
         g.restore();
-        p.setColor(Theme.GUTTER_BG);
-        g.drawRect(0, 0, gw - cw / 2, getHeight(), p);
-        p.setColor(Theme.GUTTER);
-        for (int i = first; i <= last; i++) {
-            String number = String.valueOf(i + 1);
-            g.drawText(number, gw - cw - p.measureText(number), i * lh - sy + base, p);
-        }
     }
 
     @Override

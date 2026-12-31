@@ -6,9 +6,9 @@ import android.content.SharedPreferences;
 /** The app's choices, with their defaults in one place. */
 public final class Settings {
     public static final String GHOST = "ghost", GHOST_DELAY = "ghost_delay", SUGGESTIONS = "suggestions",
-            HINTS = "hints", AUTO_CLOSE = "auto_close", SYMBOL_BAR = "symbol_bar", TEXT_SIZE = "text_size",
-            TABS = "tabs", LIVE_CHECK = "live_check", CHECK_DELAY = "check_delay", WARNINGS = "warnings",
-            DEEP_CHECK = "deep_check", VIBRATION = "vibration", AI = "ai";
+            HINTS = "hints", AUTO_CLOSE = "auto_close", SYMBOL_BAR = "symbol_bar", SHOW_TABS = "show_tabs",
+            TEXT_SIZE = "text_size", TABS = "tabs", LIVE_CHECK = "live_check", CHECK_DELAY = "check_delay",
+            WARNINGS = "warnings", DEEP_CHECK = "deep_check", VIBRATION = "vibration", AI = "ai";
 
     private final SharedPreferences prefs;
 
@@ -28,11 +28,11 @@ public final class Settings {
     public boolean parameterHints() { return on(HINTS); }
     public boolean autoClose() { return on(AUTO_CLOSE); }
     public boolean symbolBar() { return on(SYMBOL_BAR); }
+    public boolean showTabs() { return on(SHOW_TABS); }
     public int textSize() { return number(TEXT_SIZE, 14); }
     public int tabs() { return number(TABS, 10); }
     public boolean liveCheck() { return on(LIVE_CHECK); }
-    public int checkDelay() { return number(CHECK_DELAY, 900); }
-    public boolean warnings() { return on(WARNINGS); }
+    public int checkDelay() { return number(CHECK_DELAY, 900); }\n    public boolean warnings() { return on(WARNINGS); }
     public boolean deepCheck() { return on(DEEP_CHECK); }
     public boolean vibration() { return on(VIBRATION); }
 }

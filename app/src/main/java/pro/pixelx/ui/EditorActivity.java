@@ -119,7 +119,7 @@ public final class EditorActivity extends Activity {
         click(R.id.menu, this::menu);
 
         LinearLayout symbols = findViewById(R.id.symbols);
-        key(symbols, "→", () -> tab.view.indent());
+        key(symbols, "\u2192", () -> tab.view.indent());
         for (String s : SYMBOLS) key(symbols, s, () -> tab.view.insert(s));
 
         new Thread(() -> {
@@ -250,8 +250,8 @@ public final class EditorActivity extends Activity {
         int errors = 0;
         for (Problem p : list) if (p.error) errors++;
         int warnings = list.size() - errors;
-        return (errors > 0 ? errors + " ✕" : "") + (errors > 0 && warnings > 0 ? "  " : "")
-                + (warnings > 0 ? warnings + " ⚠" : "");
+        return (errors > 0 ? errors + " \u2715" : "") + (errors > 0 && warnings > 0 ? "  " : "")
+                + (warnings > 0 ? warnings + " \u26a0" : "");
     }
 
     /**
@@ -457,7 +457,7 @@ public final class EditorActivity extends Activity {
         Dialog[] d = new Dialog[1];
         LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
         for (Problem p : found) {
-            menuItem(box, d, (p.error ? "✕ " : "⚠ ") + p.line + ": " + p.message,
+            menuItem(box, d, (p.error ? "\u2715 " : "\u26a0 ") + p.line + ": " + p.message,
                     () -> tab.view.goTo(p.line - 1, Math.max(0, p.column - 1)));
         }
         d[0] = ui.sheet(title, scrolled(box));
@@ -500,7 +500,7 @@ public final class EditorActivity extends Activity {
                 for (Map.Entry<File, List<Problem>> e : found.entrySet()) {
                     for (Problem p : e.getValue()) {
                         if (++shown > 200) break;
-                        menuItem(box, d, (p.error ? "✕ " : "⚠ ") + e.getKey().getName() + ":" + p.line
+                        menuItem(box, d, (p.error ? "\u2715 " : "\u26a0 ") + e.getKey().getName() + ":" + p.line
                                 + "  " + p.message, () -> {
                             if (save() && open(e.getKey())) tab.view.goTo(p.line - 1, 0);
                         });
@@ -520,11 +520,12 @@ public final class EditorActivity extends Activity {
 
     private void showTabs() {
         tabBar.removeAllViews();
+        if (!settings.showTabs()) return;
         for (File f : recent) {
             View chip = ui.add(tabBar, R.layout.item_file_tab);
             Tab t = loaded.get(f);
             TextView title = chip.findViewById(R.id.name);
-            title.setText((t != null && t.view.modified ? "● " : "") + f.getName());
+            title.setText((t != null && t.view.modified ? "\u25cf " : "") + f.getName());
             title.setTextColor(ui.color(f.equals(file) ? R.color.accent : R.color.text));
             chip.setSelected(f.equals(file));
             title.setOnClickListener(v -> {
@@ -553,7 +554,7 @@ public final class EditorActivity extends Activity {
     }
 
     private void showPosition() {
-        name.setText((tab.view.modified ? "● " : "") + file.getName());
+        name.setText((tab.view.modified ? "\u25cf " : "") + file.getName());
         position.setText(tab.view.lineColumn());
         Ui.enable(findViewById(R.id.save), tab.view.modified);
     }
@@ -658,6 +659,8 @@ public final class EditorActivity extends Activity {
     /** Settings may have changed while another screen was in front. */
     private void apply_settings() {
         ((View) findViewById(R.id.symbols).getParent()).setVisibility(settings.symbolBar() ? View.VISIBLE : View.GONE);
+        ((View) tabBar.getParent()).setVisibility(settings.showTabs() ? View.VISIBLE : View.GONE);
+        showTabs();
         for (Tab t : loaded.values()) {
             t.view.applySettings();
             t.checked = null;
