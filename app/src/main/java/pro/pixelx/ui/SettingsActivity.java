@@ -62,11 +62,19 @@ public class SettingsActivity extends Activity {
 
         header("General");
         toggle("Vibration", Settings.VIBRATION);
+        action("Updates (PixelX & plugins)", () -> UpdaterSheet.show(ui));
     }
 
     private void header(String text) {
         TextView view = (TextView) getLayoutInflater().inflate(R.layout.item_setting_header, list, false);
         view.setText(text);
+        list.addView(view);
+    }
+
+    private void action(String title, Runnable run) {
+        TextView view = (TextView) getLayoutInflater().inflate(R.layout.item_setting_choice, list, false);
+        view.setText(title);
+        view.setOnClickListener(v -> run.run());
         list.addView(view);
     }
 

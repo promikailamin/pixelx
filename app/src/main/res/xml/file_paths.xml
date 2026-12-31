@@ -2,4 +2,5 @@
 <paths>
     <files-path name="work" path="work/" />
     <files-path name="projects" path="projects/" />
+    <cache-path name="updates" path="updates/" />
 </paths>
