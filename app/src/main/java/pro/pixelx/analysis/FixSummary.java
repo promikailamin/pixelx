@@ -113,6 +113,8 @@ public final class FixSummary {
             }
             out.add(describe(removed, added, j < b.size() ? b.get(j) : ""));
         }
+        // The bracket that closes ".equals(" is part of that change, not another one.
+        if (!broken.contains(".equals(") && fixed.contains(".equals(")) out.remove("Adds a missing closing bracket \")\".");
         if (out.isEmpty()) out.add("Only changes spacing.");
         if (out.size() > 4) {
             int more = out.size() - 3;

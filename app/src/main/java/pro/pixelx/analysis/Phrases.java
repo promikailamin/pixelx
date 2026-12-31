@@ -19,7 +19,7 @@ final class Phrases {
             {"^The method (\\w+)\\(.*is undefined for the type (\\S+)", "$2 has no method called \"$1\"."},
             {"^The method (\\w+)\\(.*not applicable for the arguments", "The values given to \"$1\" do not match what it accepts."},
             {"^The constructor (\\w+)\\(.*is undefined", "$1 cannot be created with these values."},
-            {"cannot convert from (\\S+) to (\\S+)", "A $1 is used where a $2 is needed."},
+            {"cannot convert from (\\S+) to (\\S+)", "This gives $1, but $2 is needed here."},
             {"^Cannot make a static reference to the non-static", "A static method uses something that needs an object."},
             {"^Cannot use this in a static context", "\"this\" does not exist inside a static method."},
             {"may not have been initialized", "The variable can be read before it has a value."},
