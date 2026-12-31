@@ -54,6 +54,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
@@ -479,6 +480,8 @@ public final class ProjectActivity extends Activity {
         private final SimpleDateFormat date = new SimpleDateFormat("yy-MM-dd HH:mm", Locale.ROOT);
         /** Not empty means this side is selecting: a tap then selects instead of opening. */
         final Set<File> selected = new LinkedHashSet<>();
+        private final Map<View, Runnable> rippleReleases = new WeakHashMap<>();
+        private final Map<View, String> boundPaths = new WeakHashMap<>();
         private File anchor;       // where a swipe's range starts
         File dir;
 
@@ -492,11 +495,6 @@ public final class ProjectActivity extends Activity {
                 return false;
             });
             list.setOnItemClickListener((parent, v, position, id) -> {
-                // Speed up the row's ripple fade-out after a tap.
-                if (v != null && v.getForeground() instanceof RippleDrawable) {
-                    Drawable fg = v.getForeground();
-                    v.postDelayed(fg::jumpToCurrentState, 120);
-                }
                 File file = entries.get(position);
                 if (file != null && !selected.isEmpty()) toggle(file);
                 else open(file);
@@ -617,6 +615,11 @@ public final class ProjectActivity extends Activity {
             watch();
         }
 
+        private void cancelRippleRelease(View row) {
+            Runnable pending = rippleReleases.remove(row);
+            if (pending != null) row.removeCallbacks(pending);
+        }
+
         /** Briefly ripples the folder row we just navigated back from. */
         private void pulse(File target) {
             int index = entries.indexOf(target);
@@ -631,13 +634,16 @@ public final class ProjectActivity extends Activity {
                 if (index < first || index > last) return;
                 View row = list.getChildAt(index - first);
                 if (row == null || !(row.getForeground() instanceof RippleDrawable)) return;
+                cancelRippleRelease(row);
                 RippleDrawable ripple = (RippleDrawable) row.getForeground();
                 ripple.setHotspot(row.getWidth() / 2f, row.getHeight() / 2f);
                 ripple.setState(new int[]{android.R.attr.state_pressed, android.R.attr.state_enabled});
-                row.postDelayed(() -> {
+                Runnable release = () -> {
+                    rippleReleases.remove(row);
                     ripple.setState(new int[0]);
-                    ripple.jumpToCurrentState();
-                }, 120);
+                };
+                rippleReleases.put(row, release);
+                row.postDelayed(release, 180);
             });
         }
 
@@ -679,7 +685,15 @@ public final class ProjectActivity extends Activity {
             row.setTranslationX(0);
             row.setAlpha(1f);
             row.setBackgroundColor(file != null && selected.contains(file) ? ui.color(R.color.selected) : 0);
-            if (row.getForeground() != null) row.getForeground().jumpToCurrentState();
+            String key = file == null ? ".." : file.getPath();
+            String prevKey = boundPaths.put(row, key);
+            if (prevKey != null && !prevKey.equals(key)) {
+                cancelRippleRelease(row);
+                if (row.getForeground() != null) {
+                    row.getForeground().setState(new int[0]);
+                    row.getForeground().jumpToCurrentState();
+                }
+            }
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
             if (!folder && isImage(file.getName())) {
