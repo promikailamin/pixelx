@@ -697,11 +697,15 @@ public final class ProjectActivity extends Activity {
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
             if (!folder && isImage(file.getName())) {
+                icon.setBackgroundResource(R.drawable.bg_tile);
                 loadThumb(icon, file);
             } else {
+                int iconRes = folder ? R.drawable.ic_folder : fileIcon(file.getName());
+                boolean unspecifiedFile = !folder && iconRes == R.drawable.ic_file;
+                icon.setBackgroundResource(unspecifiedFile ? R.drawable.bg_tile_file : R.drawable.bg_tile);
                 icon.setTag(null);
                 icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                icon.setImageResource(folder ? R.drawable.ic_folder : fileIcon(file.getName()));
+                icon.setImageResource(iconRes);
                 icon.setImageTintList(ColorStateList.valueOf(folder ? ui.color(R.color.text) : fileTint(file.getName())));
             }
             ((TextView) row.findViewById(R.id.name)).setText(file == null ? ".." : file.getName());

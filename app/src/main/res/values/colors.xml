@@ -5,6 +5,7 @@
     <color name="background">#FF303030</color>
     <color name="pane_active">#FF303030</color>
     <color name="tile">#FF181818</color>
+    <color name="tile_file">#FF505055</color>
     <color name="surface">#FF262626</color>
     <color name="field">#FF363636</color>
     <color name="text">#FFC8C8C8</color>
