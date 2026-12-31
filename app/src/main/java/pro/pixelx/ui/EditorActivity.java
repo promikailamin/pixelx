@@ -46,6 +46,7 @@ import pro.pixelx.analysis.QuickFix;
 import pro.pixelx.R;
 import pro.pixelx.editor.AndroidIndex;
 import pro.pixelx.editor.CodeView;
+import pro.pixelx.preview.LayoutPreviewActivity;
 
 /** The code editor for one file of a project. */
 public final class EditorActivity extends Activity {
@@ -153,6 +154,17 @@ public final class EditorActivity extends Activity {
             case "xml": return 3;
             default: return 0;
         }
+    }
+
+    private boolean isLayoutXml(File f) {
+        if (f == null || !f.getName().toLowerCase(Locale.ROOT).endsWith(".xml")) return false;
+        File parent = f.getParentFile();
+        if (parent == null) return false;
+        String dir = parent.getName();
+        if (!dir.equals("layout") && !dir.startsWith("layout-")) return false;
+        File res = parent.getParentFile();
+        return res != null && res.getName().equals("res") && project != null
+                && f.getAbsolutePath().startsWith(project.getAbsolutePath() + File.separator);
     }
 
     private SharedPreferences prefs() {
@@ -610,10 +622,32 @@ public final class EditorActivity extends Activity {
         });
     }
 
+    private void choosePreview() {
+        if (!save()) return;
+        Dialog[] d = new Dialog[1];
+        LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
+        drawerItem(box, d, R.drawable.ic_preview, "Full preview",
+                () -> openPreview(LayoutPreviewActivity.MODE_FULL));
+        drawerItem(box, d, R.drawable.ic_outline, "Outline only",
+                () -> openPreview(LayoutPreviewActivity.MODE_OUTLINE));
+        d[0] = ui.sheet("Preview " + file.getName(), box);
+    }
+
+    private void openPreview(int mode) {
+        Intent intent = new Intent(this, LayoutPreviewActivity.class);
+        intent.putExtra(LayoutPreviewActivity.EXTRA_PROJECT, project.getAbsolutePath());
+        intent.putExtra(LayoutPreviewActivity.EXTRA_LAYOUT, file.getAbsolutePath());
+        intent.putExtra(LayoutPreviewActivity.EXTRA_MODE, mode);
+        startActivity(intent);
+    }
+
     private void menu() {
         Dialog[] d = new Dialog[1];
         LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
         section(box, "Project");
+        if (isLayoutXml(file)) {
+            drawerItem(box, d, R.drawable.ic_preview, "Preview layout", this::choosePreview);
+        }
         drawerItem(box, d, R.drawable.ic_play, "Build APK", () -> {
             if (save()) BuildDialog.build(this, project);
         });
