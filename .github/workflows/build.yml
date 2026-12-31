@@ -1,6 +1,7 @@
 name: Build Android APK
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
   pull_request:
@@ -90,7 +91,7 @@ jobs:
       - name: Build release APK
         env:
           PIXELX_KEYSTORE_PASSWORD: ${{ secrets.PIXELX_KEYSTORE_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       # A method that newer Android added compiles fine and then crashes older phones.
       - name: Check for calls that older phones do not have
@@ -125,20 +126,12 @@ jobs:
           fi
 
       # ------------------------------------------------------------------
-      # 8. Upload the APKs, each as its own artifact (so its own zip)
+      # 8. Upload the PixelX APK
       # ------------------------------------------------------------------
       - name: Upload PixelX APK
         uses: actions/upload-artifact@v4
         with:
           name: pixelx-apk
           path: app/build/outputs/apk/release/*.apk
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Upload Kotlin plugin APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: pixelx-kotlin-plugin-apk
-          path: plugins/kotlin/build/outputs/apk/release/*.apk
           retention-days: 30
           if-no-files-found: error
