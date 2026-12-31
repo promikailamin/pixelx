@@ -422,8 +422,11 @@ public final class EditorActivity extends Activity {
         LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
         // What the fix does, in words; the code itself is seen once it is applied.
         StringBuilder summary = new StringBuilder();
-        if (!error.isEmpty()) summary.append("Problem: ").append(error).append("\n\n");
+        if (!error.isEmpty()) summary.append("Problem: ").append(FixSummary.problem(error)).append("\n\n");
         for (String change : FixSummary.of(broken, line)) summary.append("\u2022 ").append(change).append('\n');
+        List<String> about = FixSummary.explain(broken, line);
+        if (!about.isEmpty()) summary.append("\nAbout the new code:\n");
+        for (String sentence : about) summary.append("\u2022 ").append(sentence).append('\n');
         summary.append("\nPixelX checked it: the line has no error after this change.");
         TextView what = new TextView(this);
         what.setText(summary);

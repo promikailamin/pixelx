@@ -26,6 +26,44 @@ public final class FixSummary {
 
     private FixSummary() {}
 
+    /** @return the compiler's message in everyday words, or the message itself when unknown */
+    public static String problem(String message) {
+        for (String[] known : Phrases.PROBLEMS) {
+            Matcher m = Pattern.compile(known[0]).matcher(message);
+            if (!m.find()) continue;
+            String out = known[1];
+            for (int i = 1; i <= m.groupCount(); i++) out = out.replace("$" + i, m.group(i));
+            return out;
+        }
+        return message;
+    }
+
+    /** @return what the newly added parts of the line are for, at most three sentences */
+    public static List<String> explain(String broken, String fixed) {
+        List<String> out = new ArrayList<>(), found = new ArrayList<>();
+        for (String[] known : Phrases.ADDED) {
+            String part = known[0];
+            if (!has(fixed, part) || has(broken, part)) continue;
+            // "super.onCreate(" says it all; "super." would only repeat it.
+            boolean repeat = false;
+            for (String other : found) repeat |= other.contains(part);
+            if (repeat) continue;
+            found.add(part);
+            out.add(known[1]);
+            if (out.size() == 3) break;
+        }
+        return out;
+    }
+
+    /** Whether the line has this code, not merely as the tail of a longer name. */
+    private static boolean has(String line, String part) {
+        for (int at = line.indexOf(part); at >= 0; at = line.indexOf(part, at + 1)) {
+            if (at == 0 || !Character.isJavaIdentifierPart(part.charAt(0))
+                    || !Character.isJavaIdentifierPart(line.charAt(at - 1))) return true;
+        }
+        return false;
+    }
+
     /** @return one sentence for every change, most important first */
     public static List<String> of(String broken, String fixed) {
         List<String> out = new ArrayList<>();
@@ -86,6 +124,10 @@ public final class FixSummary {
 
     private static String describe(List<String> removed, List<String> added, String next) {
         String old = join(removed), now = join(added);
+        for (String[] swap : Phrases.SWAPS) {
+            if (old.equals(swap[0]) && (now.equals(swap[1]) || swap[1].startsWith(".") && now.startsWith(swap[1])))
+                return swap[2];
+        }
         if (removed.isEmpty()) {
             switch (now) {
                 case ";": return "Adds the missing semicolon.";
