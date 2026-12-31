@@ -51,7 +51,7 @@ public class CodeView extends View {
     private int[] pair;            // {openRow, openCol, closeRow, closeCol}
     /** Marked lines (from 0): true for an error, false for a warning. */
     private final android.util.SparseBooleanArray marks = new android.util.SparseBooleanArray();
-    private boolean dragging, moved, sel, picking;
+    private boolean dragging, moved, sel, picking, pinching;
     private int sr, sc;            // selection anchor; (row, col) is the other end
     private long lastTap;
     private ActionMode menu;
@@ -92,12 +92,27 @@ public class CodeView extends View {
             }
         });
         zoom = new ScaleGestureDetector(ctx, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            private float fx, fy;      // where the fingers' middle was
+
+            @Override public boolean onScaleBegin(ScaleGestureDetector d) {
+                fx = d.getFocusX();
+                fy = d.getFocusY();
+                return true;
+            }
+
             @Override public boolean onScale(ScaleGestureDetector d) {
-                float old = size;
-                setSize(Math.max(8 * dp, Math.min(40 * dp, size * d.getScaleFactor())));
+                analyze();
+                // The text under the fingers stays under them, also when they move. The gutter is
+                // not part of the text's own coordinates: it has its own width at each size.
+                float x = sx + fx - gutter(), y = sy + fy, old = size;
+                size = Math.max(8 * dp, Math.min(40 * dp, size * d.getScaleFactor()));
+                p.setTextSize(size);
                 float k = size / old;
-                sx = (sx + d.getFocusX()) * k - d.getFocusX();
-                sy = (sy + d.getFocusY()) * k - d.getFocusY();
+                widest *= k;           // no need to measure the whole file for every step
+                fx = d.getFocusX();
+                fy = d.getFocusY();
+                sx = x * k - (fx - gutter());
+                sy = y * k - fy;
                 clamp(); invalidate(); return true;
             }
         });
@@ -159,12 +174,6 @@ public class CodeView extends View {
                 g.drawRect(gw - sx + a, i * lh - sy, gw - sx + b, (i + 1) * lh - sy, p);
             }
         }
-        for (int i = first; i <= last; i++) {
-            int m = marks.indexOfKey(i);
-            if (m < 0) continue;
-            p.setColor(marks.valueAt(m) ? 0x40FF5555 : 0x28FFC107);
-            g.drawRect(0, i * lh - sy, getWidth(), (i + 1) * lh - sy, p);
-        }
         g.save();
         g.clipRect(gw, 0, getWidth(), getHeight());
         if (pair != null) { mark(g, pair[0], pair[1], gw, lh); mark(g, pair[2], pair[3], gw, lh); }
@@ -186,7 +195,6 @@ public class CodeView extends View {
                 p.setColor(c[a]);
                 g.drawText(s, a, b, left + x[a], y + base, p);
             }
-            if (marks.indexOfKey(i) >= 0) underline(g, s, x, left, y + lh - 2 * dp, marks.get(i));
             if (i == row && !(dragging && moved && !picking) && !hasSel()) {
                 p.setColor(Theme.CURSOR);
                 g.drawRect(left + x[col], y + 2, left + x[col] + 2 * dp, y + lh - 2, p);
@@ -227,18 +235,9 @@ public class CodeView extends View {
                     : i == row ? Theme.GUTTER_ACTIVE : Theme.GUTTER);
             String num = String.valueOf(i + 1);
             g.drawText(num, gw - cw - p.measureText(num), i * lh - sy + base, p);
+            if (marks.indexOfKey(i) >= 0)          // a short slim line at the left edge
+                g.drawRect(0, i * lh - sy + lh / 2 - dp, cw * 0.8f, i * lh - sy + lh / 2 + dp, p);
         }
-    }
-
-    /** A wavy line under the text of a marked line. */
-    private void underline(Canvas g, String s, float[] x, float left, float y, boolean error) {
-        int from = 0;
-        while (from < s.length() && Character.isWhitespace(s.charAt(from))) from++;
-        float a = left + x[from], z = left + Math.max(x[s.length()], x[from] + p.measureText("MM"));
-        p.setColor(error ? 0xFFFF6B6B : 0xFFFFC107);
-        p.setStrokeWidth(1.2f * dp);
-        float step = 3 * dp, rise = 2 * dp;
-        for (float at = a; at < z; at += step, rise = -rise) g.drawLine(at, y - rise / 2, at + step, y + rise / 2, p);
     }
 
     /** @param found line numbers from 0 and whether each is an error */
@@ -249,6 +248,12 @@ public class CodeView extends View {
     }
 
     public int line() { return row; }
+
+    /** True while the cursor's line is being written and is not finished yet. */
+    public boolean typing() {
+        String s = lines.get(row).trim();
+        return typed && !s.isEmpty() && !s.endsWith(";") && !s.endsWith("{") && !s.endsWith("}");
+    }
 
     /** Puts the cursor on a line (from 0) and scrolls to it, also before the first layout. */
     public void goTo(int line, int column) {
@@ -269,6 +274,24 @@ public class CodeView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
+        // From the second finger until all are lifted it is a zoom and nothing else: a finger left
+        // behind must not scroll, fling or tap.
+        if (action == MotionEvent.ACTION_DOWN) pinching = false;
+        if (action == MotionEvent.ACTION_POINTER_DOWN && !pinching) {
+            pinching = true;
+            scroller.forceFinished(true);
+            removeCallbacks(hold);
+            dragging = picking = onPopup = onGhost = false;
+            MotionEvent cancel = MotionEvent.obtain(e);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            gestures.onTouchEvent(cancel);
+            cancel.recycle();
+        }
+        if (pinching) {
+            zoom.onTouchEvent(e);
+            invalidate();
+            return true;
+        }
         if (action == MotionEvent.ACTION_DOWN) onPopup = !items.isEmpty() && popup.contains(e.getX(), e.getY());
         if (action == MotionEvent.ACTION_DOWN) onGhost = !onPopup && ghost() != null && ghostArea.contains(e.getX(), e.getY());
         if (onGhost) {
@@ -343,13 +366,8 @@ public class CodeView extends View {
             }
             return true;
         }
-        zoom.onTouchEvent(e);
-        if (e.getPointerCount() > 1) {
-            MotionEvent cancel = MotionEvent.obtain(e);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            gestures.onTouchEvent(cancel);
-            cancel.recycle();
-        } else if (!zoom.isInProgress()) gestures.onTouchEvent(e);
+        zoom.onTouchEvent(e);        // it has to see the first finger go down
+        gestures.onTouchEvent(e);
         return true;
     }
 
