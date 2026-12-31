@@ -4,9 +4,10 @@ package codeformatter;
  * Single entry point for the formatter. Pure Java, no dependencies, safe for Android.
  *
  * <pre>
- *   String pretty = CodeFormatter.format(text);                       // auto-detect Java / XML
+ *   String pretty = CodeFormatter.format(text);                       // auto-detect Java / Kotlin / XML / JSON
  *   String java   = CodeFormatter.formatJava(javaText);
  *   String xml    = CodeFormatter.formatXml(xmlText);
+ *   String json   = CodeFormatter.formatJson(jsonText);
  * </pre>
  *
  * All methods are thread-safe and never throw: if something unexpected happens
@@ -15,7 +16,7 @@ package codeformatter;
  */
 public final class CodeFormatter {
 
-    public enum Language { AUTO, JAVA, KOTLIN, XML }
+    public enum Language { AUTO, JAVA, KOTLIN, XML, JSON }
 
     private CodeFormatter() {
     }
@@ -104,6 +105,8 @@ public final class CodeFormatter {
                     return new XmlFormatter().format(source);
                 case KOTLIN:
                     return new KotlinFormatter().format(source);
+                case JSON:
+                    return new JsonFormatter().format(source);
                 default:
                     return new JavaFormatter().format(source);
             }
@@ -126,10 +129,15 @@ public final class CodeFormatter {
         return format(source, Language.XML);
     }
 
+    public static String formatJson(String source) {
+        return format(source, Language.JSON);
+    }
+
     /**
-     * XML if the text starts with a tag, comment or declaration; Kotlin if it contains typical Kotlin
-     * declarations (fun, val, var, data class, object ...) and no typical Java ones; otherwise Java.
-     * When you know the language (file extension), pass it explicitly instead.
+     * XML if the text starts with a tag, comment or declaration; JSON if it starts with '{' or '[';
+     * Kotlin if it contains typical Kotlin declarations (fun, val, var, data class, object ...)
+     * and no typical Java ones; otherwise Java. When you know the language (file extension), pass
+     * it explicitly instead.
      */
     public static Language detect(String source) {
         if (source == null) {
@@ -145,6 +153,9 @@ public final class CodeFormatter {
             if (c == '?' || c == '!' || c == '/' || Character.isLetter(c) || c == '_' || c == ':') {
                 return Language.XML;
             }
+        }
+        if (i < n && (source.charAt(i) == '{' || source.charAt(i) == '[')) {
+            return Language.JSON;
         }
         return looksLikeKotlin(source) ? Language.KOTLIN : Language.JAVA;
     }

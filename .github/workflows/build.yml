@@ -110,6 +110,12 @@ jobs:
           javac -d "$RUNNER_TEMP/complete" app/src/main/java/pro/pixelx/complete/*.java tools/test/CompletionCheck.java
           java -cp "$RUNNER_TEMP/complete" CompletionCheck app/src/main/java
 
+      - name: Test code formatters
+        run: |
+          mkdir -p "$RUNNER_TEMP/formatter"
+          javac -d "$RUNNER_TEMP/formatter" app/src/main/java/codeformatter/*.java tools/test/codeformatter/FormatterSelfTest.java
+          java -cp "$RUNNER_TEMP/formatter" codeformatter.FormatterSelfTest
+
       # A debug-signed APK is never uploaded.
       - name: Check the signing key was used
         run: |

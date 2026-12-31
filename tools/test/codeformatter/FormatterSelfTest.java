@@ -43,11 +43,25 @@ public final class FormatterSelfTest {
         "<a><b><c></a><d>text</d></x>",
     };
 
+    private static final String[] JSON = {
+        // 1: minified nested object and array
+        "{\"package\":\"com.example.app\",\"versionCode\":1,\"flags\":[true,false,null],\"nested\":{\"a\":-3.14e2,\"emptyObj\":{},\"emptyArr\":[]}}",
+        // 2: escaped characters and delimiters inside strings
+        "{\"text\":\"a:b,c{d}[e]\\\"f\\\\g\\n\",\"unicode\":\"\\u0041\"}",
+        // 3: 2-space indented input reformatted to 4-space default
+        "{\n  \"name\": \"pixelx\",\n  \"items\": [\n    \"one\",\n    \"two\"\n  ]\n}",
+        // 4: top-level array
+        "[1,{\"k\":\"v\"},[2,3]]",
+        // 5: broken / incomplete JSON must not crash
+        "{\"a\":1,\"b\":[2,3,{\"c\":\"unterminated",
+    };
+
     public static void main(String[] args) {
         boolean verbose = args.length > 0 && args[0].equals("-v");
         int fail = 0;
         JavaFormatter jf = new JavaFormatter();
         XmlFormatter xf = new XmlFormatter();
+        JsonFormatter jsf = new JsonFormatter();
         for (int i = 0; i < JAVA.length; i++) {
             fail += check("java#" + (i + 1), JAVA[i], jf.format(JAVA[i]), jf.format(jf.format(JAVA[i])), verbose, true);
         }
@@ -55,9 +69,14 @@ public final class FormatterSelfTest {
         for (int i = 0; i < KOTLIN.length; i++) {
             fail += check("kotlin#" + (i + 1), KOTLIN[i], kf.format(KOTLIN[i]), kf.format(kf.format(KOTLIN[i])), verbose, false);
         }
+        for (int i = 0; i < JSON.length; i++) {
+            fail += check("json#" + (i + 1), JSON[i], jsf.format(JSON[i]), jsf.format(jsf.format(JSON[i])), verbose, false);
+        }
         fail += detect("detect java", "package a;\npublic class A {\n    void f() { int x = 1; }\n}\n", CodeFormatter.Language.JAVA);
         fail += detect("detect kotlin", KOTLIN[0], CodeFormatter.Language.KOTLIN);
         fail += detect("detect xml", XML[0], CodeFormatter.Language.XML);
+        fail += detect("detect json object", JSON[0], CodeFormatter.Language.JSON);
+        fail += detect("detect json array", JSON[3], CodeFormatter.Language.JSON);
         fail += cursorTest();
         fail += expect("java header blank lines",
                 new JavaFormatter().format("package a.b;import java.util.*;import java.io.File;public class A{}"),
@@ -71,6 +90,18 @@ public final class FormatterSelfTest {
         fail += expect("kotlin header blank lines",
                 new KotlinFormatter().format("package a.b\nimport x.Y\nimport z.W as Q\nclass A(val x:Int)\n"),
                 "package a.b\n\nimport x.Y\nimport z.W as Q\n\nclass A(val x: Int)\n");
+        fail += expect("json default 4-space indent",
+                CodeFormatter.formatJson("{\"a\":1,\"b\":{\"c\":[2,3],\"empty\":{},\"list\":[]}}"),
+                "{\n    \"a\": 1,\n    \"b\": {\n        \"c\": [\n            2,\n            3\n        ],\n        \"empty\": {},\n        \"list\": []\n    }\n}\n");
+        fail += expect("json 2-space converted to 4-space",
+                CodeFormatter.formatJson(JSON[2]),
+                "{\n    \"name\": \"pixelx\",\n    \"items\": [\n        \"one\",\n        \"two\"\n    ]\n}\n");
+        fail += expect("json escaped string preserved",
+                CodeFormatter.formatJson(JSON[1]),
+                "{\n    \"text\": \"a:b,c{d}[e]\\\"f\\\\g\\n\",\n    \"unicode\": \"\\u0041\"\n}\n");
+        fail += expect("json top-level array",
+                CodeFormatter.formatJson(JSON[3]),
+                "[\n    1,\n    {\n        \"k\": \"v\"\n    },\n    [\n        2,\n        3\n    ]\n]\n");
         for (int i = 0; i < XML.length; i++) {
             fail += check("xml#" + (i + 1), XML[i], xf.format(XML[i]), xf.format(xf.format(XML[i])), verbose, false);
         }
@@ -106,13 +137,19 @@ public final class FormatterSelfTest {
 
     /** For every caret position the number of code characters before the caret must stay the same. */
     private static int cursorTest() {
-        String[][] samples = {{JAVA[1], "J"}, {JAVA[2], "J"}, {KOTLIN[1], "K"}, {KOTLIN[2], "K"}, {XML[0], "X"}, {XML[1], "X"}};
+        String[][] samples = {
+            {JAVA[1], "J"}, {JAVA[2], "J"},
+            {KOTLIN[1], "K"}, {KOTLIN[2], "K"},
+            {XML[0], "X"}, {XML[1], "X"},
+            {JSON[0], "S"}, {JSON[2], "S"}, {JSON[3], "S"}
+        };
         int bad = 0;
         int checks = 0;
         for (String[] smp : samples) {
             String src = smp[0];
             CodeFormatter.Language lang = smp[1].equals("J") ? CodeFormatter.Language.JAVA
-                    : smp[1].equals("K") ? CodeFormatter.Language.KOTLIN : CodeFormatter.Language.XML;
+                    : smp[1].equals("K") ? CodeFormatter.Language.KOTLIN
+                    : smp[1].equals("S") ? CodeFormatter.Language.JSON : CodeFormatter.Language.XML;
             for (int pos = 0; pos <= src.length(); pos++) {
                 CodeFormatter.Result r = CodeFormatter.formatWithCursor(src, pos, lang);
                 checks++;
