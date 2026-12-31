@@ -9,7 +9,7 @@ import androidx.core.content.FileProvider;
 
 import java.io.File;
 
-/** Hands a built APK to Android's installer. */
+/** Hands a built APK to root pm install when available, else Android's installer. */
 final class Installer {
     static final int REQ_INSTALL_PERMISSION = 4203;
     private static File pendingApk;
@@ -17,6 +17,30 @@ final class Installer {
     private Installer() {}
 
     static void install(Activity activity, File apk) {
+        if (apk == null || !apk.isFile()) return;
+        if (RootInstaller.isRootAvailable()) {
+            Ui.snack(activity, "Requesting root to install…");
+            RootInstaller.tryInstall(apk, new RootInstaller.Callback() {
+                @Override
+                public void onSuccess() {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        Ui.snack(activity, "Installed via root");
+                    }
+                }
+
+                @Override
+                public void onFallback(String reason) {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        installWithSystem(activity, apk);
+                    }
+                }
+            });
+            return;
+        }
+        installWithSystem(activity, apk);
+    }
+
+    private static void installWithSystem(Activity activity, File apk) {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
             pendingApk = apk;
             Ui.snack(activity, "Allow \"install unknown apps\" to continue…");

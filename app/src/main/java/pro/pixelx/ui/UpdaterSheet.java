@@ -48,8 +48,9 @@ import pro.pixelx.Plugins;
 /**
  * BottomSheet updater for PixelX and all its plugins. Fetches the JSON-only manifest stored in the
  * single rolling `latest` GitHub Release description, compares build commit hashes (even when
- * versionCode/versionName match), downloads APKs with progress notifications, and launches the
- * system installer via FileProvider. Never crashes when offline — displays "N/A".
+ * versionCode/versionName match), downloads APKs with progress notifications, tries root install
+ * first when available, and falls back to the system installer via FileProvider. Never crashes
+ * when offline — displays "N/A".
  */
 public final class UpdaterSheet {
     private static final String RELEASE_API_URL =
@@ -135,7 +136,7 @@ public final class UpdaterSheet {
         if (activity.getPackageManager().canRequestPackageInstalls()) {
             if (sheet != null && sheet.activity == activity && !activity.isFinishing() && !activity.isDestroyed()) {
                 sheet.statusLine.setText("Opening installer…");
-                sheet.installApk(apk);
+                sheet.installWithSystem(apk);
             } else {
                 launchInstaller(activity, apk, null);
             }
@@ -447,9 +448,9 @@ public final class UpdaterSheet {
                 activeDownloads.remove(def.key);
                 activeProgress.remove(def.key);
                 if (success && apk != null && apk.isFile()) {
-                    notifyDone(app, def, "Download complete. Tap Install to finish.");
+                    notifyDone(app, def, "Download complete. Installing…");
                     statusLine.setText(def.title + " ready to install");
-                    installApk(apk);
+                    installApk(def, apk);
                 } else {
                     notifyError(app, def, failText);
                     statusLine.setText(def.title + ": N/A (" + failText + ")");
@@ -459,7 +460,34 @@ public final class UpdaterSheet {
         }, "pixelx-dl-" + def.key).start();
     }
 
-    private void installApk(File apk) {
+    private void installApk(EntryDef def, File apk) {
+        if (RootInstaller.isRootAvailable()) {
+            if (statusLine != null) statusLine.setText("Requesting root to install " + def.title + "…");
+            Context app = activity.getApplicationContext();
+            RootInstaller.tryInstall(apk, new RootInstaller.Callback() {
+                @Override
+                public void onSuccess() {
+                    notifyDone(app, def, "Installed via root.");
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        if (statusLine != null) statusLine.setText(def.title + " installed via root");
+                        Ui.snack(activity, def.title + " installed via root");
+                        renderRows();
+                    }
+                }
+
+                @Override
+                public void onFallback(String reason) {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        installWithSystem(apk);
+                    }
+                }
+            });
+            return;
+        }
+        installWithSystem(apk);
+    }
+
+    private void installWithSystem(File apk) {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
             pendingApk = apk;
             activeSheet = this;
