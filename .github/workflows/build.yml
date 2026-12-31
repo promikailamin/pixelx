@@ -119,14 +119,20 @@ jobs:
           fi
 
       # ------------------------------------------------------------------
-      # 8. Upload APK as a workflow artifact
+      # 8. Upload the APKs, each as its own artifact (so its own zip)
       # ------------------------------------------------------------------
-      - name: Upload APK artifact
+      - name: Upload PixelX APK
         uses: actions/upload-artifact@v4
         with:
           name: pixelx-apk
-          path: |
-            app/build/outputs/apk/release/*.apk
-            kotlin-plugin/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Kotlin plugin APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixelx-kotlin-plugin-apk
+          path: kotlin-plugin/build/outputs/apk/release/*.apk
           retention-days: 30
           if-no-files-found: error
