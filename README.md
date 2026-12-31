@@ -4,6 +4,8 @@ The smallest possible version of the AndroidX / Sketchware-style **on-device bui
 an Android app that turns a folder (manifest + res + java) into a signed, installable APK,
 with no JDK, no Gradle and no SDK on the phone.
 
+**Building apps with PixelX?** Read the [project setup guide](docs/PROJECT_SETUP.md).
+
 ## Build and run it
 Needs JDK 17 and Android SDK platform 37. First put an `android.jar` at `app/src/main/assets/android.jar`.
 
@@ -50,10 +52,6 @@ The UI is plain Android views with no UI library: layouts, drawables and animati
 * **javax.lang.model etc.**: `app/libs/java-compiler-api.jar` holds the JDK's `java.compiler` module classes. Android
   lacks them and ECJ needs `javax.lang.model.SourceVersion` just to start.
 
-## What was left out vs. AndroidX
-Visual editor and code generator (`yq`), ViewBinding, Kotlin compiler, ProGuard/R8 shrinking, StringFog,
-built-in/local library handling and DEX merging, AAB export, project manager UI.
-
 ## New projects
 `pro.pixelx.project.Projects` writes a Java template: `AndroidManifest.xml`, `config.json`,
 `java/<package>/MainActivity.java`, `res/layout/activity_main.xml`, `res/values/strings.xml`.
@@ -71,14 +69,8 @@ version wins. After one download, builds work offline. Library manifests are mer
 `"replace"` work), and files inside their jars are packaged. Not supported: `+` and SNAPSHOT versions.
 
 ## C and C++
-With `jni/CMakeLists.txt`, CMake and Ninja (from the plugin) build what it describes, incrementally; every
-shared library it makes goes into the APK. Prebuilt libraries go in `jniLibs/arm64-v8a/`. `Android.mk`
-(ndk-build) is not supported. Without a CMakeLists.txt:
-
-Install the **PixelX NDK** plugin ([pixelx_ndk](https://github.com/promikailamin/pixelx_ndk)). Every
-`.c`/`.cpp` file in a project's `jni/` folder is then built into `libapp.so` (arm64, Android 7+;
-building needs Android 9+). The **C++** switch in New project creates a working example.
-CMake and `Android.mk` are not supported.
+Needs the **PixelX NDK** plugin ([pixelx_ndk](https://github.com/promikailamin/pixelx_ndk)). See
+[C and C++ in the project guide](docs/PROJECT_SETUP.md#c-and-c).
 
 ## APK size
 The release build is shrunk (`app/proguard-rules.pro`) and arm64 only. `assets/android.jar` has its
@@ -125,7 +117,8 @@ the project folder.
 | `excludeResources` | files in library jars to leave out, e.g. `["META-INF/*.txt"]` |
 | `androidJar` | your own `android.jar` for the build (completion keeps the bundled one) |
 | `abiFilters` | ABIs to package, e.g. `["arm64-v8a"]` |
-| `jniDir`, `libraryName` | native sources (`jni`); library name without CMake (`app`) |
+| `jniDir`, `libraryName` | native sources (`jni`); library name without CMake (what `System.loadLibrary` asks for, else the only source file's name, else `app`) |
+| `nativeLibraries` | several libraries without CMake: `{"engine": ["engine.cpp"], "audio": ["audio/"]}` |
 | `cFlags`, `cppFlags`, `ldFlags`, `cStandard`, `cppStandard` | compiler settings (`c17`, `c++17`) |
 | `cmakeArgs` | extra CMake arguments, e.g. `["-DUSE_X=ON"]` |
 | `aapt2Args`, `ecjArgs` | extra tool arguments |
@@ -138,7 +131,7 @@ Your own key (PKCS12, BKS or `.jks`); keep this file out of public repositories:
 
     "signing": { "storeFile": "my.jks", "storePassword": "...", "keyAlias": "key0", "keyPassword": "..." }
 
-Not supported: `compileSdk` (use `androidJar`), resource shrinking, build types and flavors, Kotlin.
+Not supported: `compileSdk` (use `androidJar`), resource shrinking, build types and flavors.
 
 ## Caches
 Each project gets its own build+cache folder under `files/work/<project>/` (the

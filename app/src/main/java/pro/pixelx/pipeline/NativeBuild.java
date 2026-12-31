@@ -2,6 +2,11 @@ package pro.pixelx.pipeline;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import java.util.TreeSet;
+import java.util.Set;
+import java.util.LinkedHashMap;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -79,8 +84,10 @@ public final class NativeBuild {
         List<String> c_flags, cpp_flags, ld_flags, cmake_args;
         String c_standard, cpp_standard, name;
         List<String> abis;
+        /** "nativeLibraries": library name to its files and folders under jni/; empty for one library. */
+        final Map<String, List<String>> libraries = new LinkedHashMap<>();
 
-        public static Options of(ProjectConfig config) {
+        public static Options of(ProjectConfig config) throws IOException {
             Options o = new Options();
             o.c_flags = config.list("cFlags");
             o.cpp_flags = config.list("cppFlags");
@@ -88,13 +95,54 @@ public final class NativeBuild {
             o.cmake_args = config.list("cmakeArgs");
             o.c_standard = config.string("cStandard", null);
             o.cpp_standard = config.string("cppStandard", null);
-            o.name = config.string("libraryName", "app");
+            o.name = config.string("libraryName", null);
+            for (Map.Entry<String, Object> e : config.object("nativeLibraries").entrySet()) {
+                List<String> paths = new ArrayList<>();
+                if (e.getValue() instanceof List) {
+                    for (Object path : (List<?>) e.getValue()) paths.add(String.valueOf(path));
+                } else {
+                    paths.add(String.valueOf(e.getValue()));
+                }
+                o.libraries.put(e.getKey(), paths);
+            }
             o.abis = config.list("abiFilters");
             return o;
         }
     }
 
     private NativeBuild() {}
+
+    private static final Pattern LOAD = Pattern.compile("System\\s*\\.\\s*loadLibrary\\s*\\(\\s*\"([\\w.+-]+)\"");
+
+    /**
+     * Without "libraryName": the name the code loads, leaving out libraries that come ready-made.
+     * Failing that the name of the only source file, and "app" when nothing tells.
+     */
+    static String library_name(List<File> code_dirs, List<File> jni_libs, File jni) throws IOException {
+        Set<String> loaded = new TreeSet<>();
+        for (File dir : code_dirs) {
+            if (!dir.isDirectory()) continue;
+            for (File f : Files2.list_recursively(dir, "")) {
+                if (!f.getName().endsWith(".java") && !f.getName().endsWith(".kt")) continue;
+                Matcher m = LOAD.matcher(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+                while (m.find()) loaded.add(m.group(1));
+            }
+        }
+        for (File dir : jni_libs) {
+            if (!dir.isDirectory()) continue;
+            for (File f : Files2.list_recursively(dir, "")) {
+                String name = f.getName();
+                if (name.startsWith("lib") && name.endsWith(".so")) loaded.remove(name.substring(3, name.length() - 3));
+            }
+        }
+        if (loaded.size() == 1) return loaded.iterator().next();
+        List<File> sources = sources(jni);
+        if (sources.size() == 1) {
+            String name = sources.get(0).getName().replaceAll("\\.\\w+$", "");
+            if (!name.equals("main") && !name.equals("native-lib")) return name;
+        }
+        return "app";
+    }
 
     /** Whether there is anything to build. */
     public static boolean present(File jni) throws IOException {
@@ -131,7 +179,23 @@ public final class NativeBuild {
         for (Abi abi : abis(tools, options.abis)) {
             log.log("-- " + abi.name);
             if (cmake) cmake(tools, abi, jni, into, new File(work, abi.name), options, log, cancel);
-            else clang(tools, abi, jni, into, options, log, cancel);
+            else if (options.libraries.isEmpty()) {
+                clang(tools, abi, jni, into, options.name == null ? "app" : options.name, sources(jni),
+                        options, log, cancel);
+            } else {
+                for (Map.Entry<String, List<String>> library : options.libraries.entrySet()) {
+                    List<File> own = new ArrayList<>();
+                    for (String path : library.getValue()) {
+                        File file = new File(jni, path);
+                        if (file.isFile()) own.add(file);
+                        else if (file.isDirectory()) own.addAll(sources(file));
+                        else throw new BuildException("config.json: nativeLibraries names " + path
+                                    + ", which is not in " + jni.getName() + "/");
+                    }
+                    if (own.isEmpty()) throw new BuildException("config.json: no C/C++ for " + library.getKey());
+                    clang(tools, abi, jni, into, library.getKey(), own, options, log, cancel);
+                }
+            }
         }
     }
 
@@ -170,12 +234,13 @@ public final class NativeBuild {
         return out;
     }
 
-    private static void clang(Toolchain tools, Abi abi, File jni, File into, Options options,
-                              Logger log, CancelToken cancel) throws Exception {
+    private static void clang(Toolchain tools, Abi abi, File jni, File into, String name,
+                              List<File> sources, Options options, Logger log, CancelToken cancel)
+            throws Exception {
         File objects = new File(into.getParentFile(), "objects");
         Files2.delete_recursively(objects);
         Files2.mkdirs(objects);
-        File lib = new File(into, abi.name + "/lib" + options.name + ".so");
+        File lib = new File(into, abi.name + "/lib" + name + ".so");
         Files2.mkdirs(lib.getParentFile());
 
         List<String> common = Arrays.asList(
@@ -187,7 +252,6 @@ public final class NativeBuild {
 
         List<String> built = new ArrayList<>();
         boolean cpp = false;
-        List<File> sources = sources(jni);
         for (int i = 0; i < sources.size(); i++) {
             File source = sources.get(i);
             boolean c = source.getName().endsWith(".c");

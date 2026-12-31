@@ -98,9 +98,14 @@ public final class QuickFix {
         for (int i = 0; i < close.size() && i < 8; i++)
             out.add(whole.matcher(line).replaceFirst(Matcher.quoteReplacement(close.get(i))));
         // "Intent i = Intent(...)": the "new" is missing
-        if (Character.isUpperCase(wrong.charAt(0)))
-            out.add(whole.matcher(line).replaceAll(r -> r.start() > 0 && line.substring(r.end()).startsWith("(")
-                    ? "new " + wrong : wrong));
+        if (Character.isUpperCase(wrong.charAt(0))) {
+            // No Matcher.replaceAll(Function): Android has it only from version 14.
+            StringBuilder added = new StringBuilder(line);
+            Matcher call = Pattern.compile("\\b" + Pattern.quote(wrong) + "(?=\\()").matcher(line);
+            for (int shift = 0; call.find(); shift += 4)
+                if (call.start() > 0) added.insert(call.start() + shift, "new ");
+            out.add(added.toString());
+        }
     }
 
     private static String convert(String value, String from, String to) {

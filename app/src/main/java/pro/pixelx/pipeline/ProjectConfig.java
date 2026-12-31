@@ -26,7 +26,7 @@ public final class ProjectConfig {
             "package", "applicationId", "versionCode", "versionName", "minSdk", "targetSdk", "maxSdk",
             "debuggable", "androidx", "isUsingAndroidX", "ndk", "isUsingNdk", "javaVersion",
             "sourceDirs", "resDirs", "assetsDirs", "jniLibsDirs", "libDirs", "jniDir", "androidJar",
-            "abiFilters", "libraryName", "cFlags", "cppFlags", "ldFlags", "cStandard", "cppStandard",
+            "abiFilters", "libraryName", "nativeLibraries", "cFlags", "cppFlags", "ldFlags", "cStandard", "cppStandard",
             "cmakeArgs", "aapt2Args", "ecjArgs", "manifestPlaceholders", "buildConfig",
             "buildConfigFields", "excludeResources", "viewBinding", "aidlDirs",
             "annotationProcessors", "processorClasses", "annotationProcessorOptions", "kotlincArgs", "minify", "proguardFiles", "signing", "dependencies"));
