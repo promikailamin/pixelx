@@ -256,7 +256,7 @@ public final class Pipeline {
                         config.files(c.project_dir, "jniLibsDirs", "jniLibs"), jni);
             }
             NativeBuild.build(c.ndk, jni, native_libs, new File(c.work_dir, "cmake"),
-                    options, log, c.cancel);
+                    native_options, log, c.cancel);
         }
 
         // 4. package + align
