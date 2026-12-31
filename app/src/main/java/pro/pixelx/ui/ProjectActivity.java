@@ -41,10 +41,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -102,6 +104,11 @@ public final class ProjectActivity extends Activity {
         left = new Pane(findViewById(R.id.left), saved(state, "left"));
         right = new Pane(findViewById(R.id.right), saved(state, "right"));
         click(R.id.close, this::finish);
+        click(R.id.select_all, () -> active.selectAll());
+        click(R.id.select_invert, () -> active.invert());
+        click(R.id.select_close, () -> active.unselect());
+        click(R.id.select_range, () -> active.selectBetween());
+        click(R.id.select_type, () -> active.selectType());
         click(R.id.run, () -> BuildDialog.build(this, project));
         click(R.id.menu, this::projectMenu);
         click(R.id.previous, () -> active.travel(active.back, active.forward));
@@ -189,7 +196,8 @@ public final class ProjectActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (active != null && !active.dir.equals(project)) active.go(active.dir.getParentFile());
+        if (active != null && !active.selected.isEmpty()) active.unselect();
+        else if (active != null && !active.dir.equals(project)) active.go(active.dir.getParentFile());
         else super.onBackPressed();
     }
 
@@ -203,12 +211,17 @@ public final class ProjectActivity extends Activity {
 
     private void activate(Pane pane) {
         active = pane;
-        left.list.setBackgroundColor(ui.color(left == pane ? R.color.pane_active : R.color.background));
-        right.list.setBackgroundColor(ui.color(right == pane ? R.color.pane_active : R.color.background));
+        // on the frame around the list, so it stays put while the list is pulled
+        ((View) left.list.getParent()).setBackgroundColor(ui.color(left == pane ? R.color.pane_active : R.color.background));
+        ((View) right.list.getParent()).setBackgroundColor(ui.color(right == pane ? R.color.pane_active : R.color.background));
         header();
     }
 
+    /** The path, the counts and the bottom bar of the side in use. */
     private void header() {
+        boolean selecting = !active.selected.isEmpty();
+        findViewById(R.id.bar_normal).setVisibility(selecting ? View.GONE : View.VISIBLE);
+        findViewById(R.id.bar_select).setVisibility(selecting ? View.VISIBLE : View.GONE);
         String inside = active.dir.getPath().substring(project.getPath().length());
         path.setText(project.getName() + inside + "/");
         int folders = 0, files = 0;
@@ -218,7 +231,8 @@ public final class ProjectActivity extends Activity {
             else files++;
         }
         double gb = 1024.0 * 1024 * 1024;
-        summary.setText(String.format(Locale.ROOT, "Folders: %d  Files: %d  Disk: %.2fG/%.2fG", folders, files,
+        summary.setText(String.format(Locale.ROOT, "Folders: %d  Files: %d  %sDisk: %.2fG/%.2fG", folders, files,
+                selecting ? "Selected: " + active.selected.size() + "  " : "",
                 (project.getTotalSpace() - project.getUsableSpace()) / gb, project.getTotalSpace() / gb));
     }
 
@@ -461,6 +475,9 @@ public final class ProjectActivity extends Activity {
         final List<File> entries = new ArrayList<>();     // null stands for ".."
         final ArrayDeque<File> back = new ArrayDeque<>(), forward = new ArrayDeque<>();
         private final SimpleDateFormat date = new SimpleDateFormat("yy-MM-dd HH:mm", Locale.ROOT);
+        /** Not empty means this side is selecting: a tap then selects instead of opening. */
+        final Set<File> selected = new LinkedHashSet<>();
+        private File anchor;       // where a swipe's range starts
         File dir;
 
         Pane(ListView list, File dir) {
@@ -471,12 +488,26 @@ public final class ProjectActivity extends Activity {
                 if (e.getActionMasked() == MotionEvent.ACTION_DOWN && active != this) activate(this);
                 return false;
             });
-            list.setOnItemClickListener((parent, v, position, id) -> open(entries.get(position)));
+            list.setOnItemClickListener((parent, v, position, id) -> {
+                File file = entries.get(position);
+                if (file != null && !selected.isEmpty()) toggle(file);
+                else open(file);
+            });
             list.setOnItemLongClickListener((parent, v, position, id) -> {
                 File file = entries.get(position);
-                if (file != null) fileMenu(file);
+                if (file == null) return true;
+                fileMenu(selected.contains(file) ? new ArrayList<>(selected) : Collections.singletonList(file));
                 return true;
             });
+            ((PaneLayout) list.getParent()).gestures = new PaneLayout.Gestures() {
+                @Override public void refresh() {
+                    ProjectActivity.this.refresh();
+                }
+
+                @Override public void swiped(int position) {
+                    swipe(position);
+                }
+            };
             load();
         }
 
@@ -492,10 +523,80 @@ public final class ProjectActivity extends Activity {
                 });
                 for (File child : children) if (inside(child)) entries.add(child);    // no links out
             }
+            selected.retainAll(new HashSet<>(entries));
             notifyDataSetChanged();
         }
 
+        private void toggle(File file) {
+            if (!selected.remove(file)) {
+                selected.add(file);
+                anchor = file;
+            }
+            selectionChanged();
+        }
+
+        /** The first swipe selects a row; the next ones everything from the last one to here. */
+        private void swipe(int position) {
+            if (position < 0 || position >= entries.size() || entries.get(position) == null) return;
+            File file = entries.get(position);
+            activate(this);
+            int from = selected.isEmpty() ? -1 : entries.indexOf(anchor);
+            if (from < 0) selected.add(file);
+            else select(from, position);
+            anchor = file;
+            selectionChanged();
+        }
+
+        private void select(int a, int b) {
+            for (int i = Math.min(a, b); i <= Math.max(a, b); i++) {
+                if (entries.get(i) != null) selected.add(entries.get(i));
+            }
+        }
+
+        void selectAll() {
+            for (File f : entries) if (f != null) selected.add(f);
+            selectionChanged();
+        }
+
+        void invert() {
+            for (File f : entries) if (f != null && !selected.remove(f)) selected.add(f);
+            selectionChanged();
+        }
+
+        void unselect() {
+            selected.clear();
+            selectionChanged();
+        }
+
+        /** Everything from the first selected row to the last. */
+        void selectBetween() {
+            int first = -1, last = -1;
+            for (int i = 0; i < entries.size(); i++) {
+                if (!selected.contains(entries.get(i))) continue;
+                if (first < 0) first = i;
+                last = i;
+            }
+            if (first >= 0) select(first, last);
+            selectionChanged();
+        }
+
+        /** Every file with the extension of a selected one; folders if a folder is selected. */
+        void selectType() {
+            Set<String> types = new HashSet<>();
+            for (File f : selected) types.add(f.isDirectory() ? "/" : extension(f.getName()));
+            for (File f : entries) {
+                if (f != null && types.contains(f.isDirectory() ? "/" : extension(f.getName()))) selected.add(f);
+            }
+            selectionChanged();
+        }
+
+        private void selectionChanged() {
+            notifyDataSetChanged();
+            header();
+        }
+
         private void show(File next) {
+            selected.clear();
             dir = next;
             load();
             list.setSelection(0);
@@ -538,6 +639,9 @@ public final class ProjectActivity extends Activity {
         public View getView(int position, View reuse, ViewGroup parent) {
             View row = reuse != null ? reuse : getLayoutInflater().inflate(R.layout.item_file, parent, false);
             File file = entries.get(position);
+            row.setTranslationX(0);
+            row.setAlpha(1f);
+            row.setBackgroundColor(file != null && selected.contains(file) ? ui.color(R.color.selected) : 0);
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
             if (!folder && isImage(file.getName())) {
@@ -576,25 +680,32 @@ public final class ProjectActivity extends Activity {
         d[0] = ui.sheet("New", box);
     }
 
-    /** The long-press menu: two columns of actions, see res/layout/dialog_file_menu.xml. */
-    private void fileMenu(File file) {
+    /** The long-press menu for one file or the selection, see res/layout/dialog_file_menu.xml. */
+    private void fileMenu(List<File> chosen) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         View box = getLayoutInflater().inflate(R.layout.dialog_file_menu, null);
+        Pane from = active;
         File target = other().dir;
-        action(d, box, R.id.copy, () -> transfer(file, target, false));
-        action(d, box, R.id.move, () -> transfer(file, target, true));
-        action(d, box, R.id.delete, () -> delete(file));
-        action(d, box, R.id.rename, () -> rename(file));
-        action(d, box, R.id.tools, () -> tools(file));
-        action(d, box, R.id.compress, () -> compress(file, target));
-        action(d, box, R.id.properties, () -> properties(file));
-        action(d, box, R.id.share, () -> send(file, true));
-        action(d, box, R.id.open_with, () -> send(file, false));
-        action(d, box, R.id.bookmark, () -> addBookmark(file));
-        // only single files can be handed to other apps
-        Ui.enable(box.findViewById(R.id.share), file.isFile());
-        Ui.enable(box.findViewById(R.id.open_with), file.isFile());
+        File first = chosen.get(0);
+        action(d, box, R.id.copy, () -> done(from, () -> transfer(chosen, target, false)));
+        action(d, box, R.id.move, () -> done(from, () -> transfer(chosen, target, true)));
+        action(d, box, R.id.delete, () -> delete(from, chosen));
+        action(d, box, R.id.rename, () -> done(from, () -> rename(first)));
+        action(d, box, R.id.tools, () -> tools(from, chosen));
+        action(d, box, R.id.compress, () -> done(from, () -> compress(chosen, target)));
+        action(d, box, R.id.properties, () -> properties(chosen));
+        action(d, box, R.id.share, () -> send(chosen, true));
+        action(d, box, R.id.open_with, () -> send(chosen, false));
+        action(d, box, R.id.bookmark, () -> done(from, () -> {
+            for (File f : chosen) addBookmark(f);
+        }));
+        boolean files = true;
+        for (File f : chosen) files &= f.isFile();
+        // only files can be handed to other apps
+        Ui.enable(box.findViewById(R.id.share), files);
+        Ui.enable(box.findViewById(R.id.open_with), files && chosen.size() == 1);
+        Ui.enable(box.findViewById(R.id.rename), chosen.size() == 1);
         d.setContentView(box);
         Window window = d.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -602,6 +713,12 @@ public final class ProjectActivity extends Activity {
         d.show();
         window.setLayout(Math.min(ui.dp(320), getResources().getDisplayMetrics().widthPixels - ui.dp(32)),
                 ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** Acting on a selection ends it. */
+    private void done(Pane from, Runnable run) {
+        from.unselect();
+        run.run();
     }
 
     private void action(Dialog dialog, View box, int id, Runnable run) {
@@ -625,7 +742,7 @@ public final class ProjectActivity extends Activity {
             }
             String failed = problem;
             main.post(() -> {
-                if (failed != null) Ui.toast(getApplicationContext(), failed);
+                if (failed != null) Ui.snack(getApplicationContext(), failed);
                 if (!isDestroyed()) refresh();
             });
         });
@@ -644,43 +761,50 @@ public final class ProjectActivity extends Activity {
         return out;
     }
 
-    private void transfer(File file, File target, boolean move) {
-        if (file.isDirectory() && below(target, file)) {
-            Ui.toast(this, "A folder can't go into itself");
-            return;
+    private void transfer(List<File> chosen, File target, boolean move) {
+        List<File[]> plan = new ArrayList<>();
+        int replaced = 0;
+        for (File file : chosen) {
+            if (file.isDirectory() && below(target, file)) {
+                Ui.snack(this, "A folder can't go into itself");
+                continue;
+            }
+            File to = new File(target, file.getName());
+            if (to.equals(file)) {
+                // both sides show the same folder
+                if (move) Ui.snack(this, "Already there");
+                else plan.add(new File[] {file, free(target, file.getName(), "_copy")});
+            } else if (below(file, to)) {
+                Ui.snack(this, "That would replace the folder it is in");
+            } else {
+                if (to.exists()) replaced++;
+                plan.add(new File[] {file, to});
+            }
         }
-        File to = new File(target, file.getName());
-        if (to.equals(file)) {
-            // both sides show the same folder
-            if (move) Ui.toast(this, "Already there");
-            else put(file, free(target, file.getName(), "_copy"), false);
-        } else if (below(file, to)) {
-            Ui.toast(this, "That would replace the folder it is in");
-        } else if (to.exists()) {
-            ui.confirm("Replace " + to.getName() + "?", "It already exists on the other side.", "Replace",
-                    () -> put(file, to, move));
-        } else {
-            put(file, to, move);
-        }
+        if (plan.isEmpty()) return;
+        Runnable run = () -> inBackground(() -> {
+            for (File[] pair : plan) put(pair[0], pair[1], move);
+        });
+        if (replaced == 0) run.run();
+        else ui.confirm(replaced == 1 ? "Replace 1 item?" : "Replace " + replaced + " items?",
+                "They already exist on the other side.", "Replace", run);
     }
 
     /** Copies or moves, replacing {@code to} only once the new one is complete. */
-    private void put(File file, File to, boolean move) {
-        inBackground(() -> {
-            File ready = file;
-            if (!move) {
-                ready = free(to.getParentFile(), to.getName(), ".part");
-                try {
-                    copy(file, ready);
-                } catch (IOException e) {
-                    Projects.delete(ready);
-                    throw e;
-                }
+    private void put(File file, File to, boolean move) throws IOException {
+        File ready = file;
+        if (!move) {
+            ready = free(to.getParentFile(), to.getName(), ".part");
+            try {
+                copy(file, ready);
+            } catch (IOException e) {
+                Projects.delete(ready);
+                throw e;
             }
-            if (to.exists()) Projects.delete(to);
-            if (!ready.renameTo(to)) throw new IOException("could not create " + to.getName());
-            if (move) retab(file, to);
-        });
+        }
+        if (to.exists()) Projects.delete(to);
+        if (!ready.renameTo(to)) throw new IOException("could not create " + to.getName());
+        if (move) retab(file, to);
     }
 
     private void copy(File from, File to) throws IOException {
@@ -706,17 +830,24 @@ public final class ProjectActivity extends Activity {
         tabs.edit().putString(project.getPath(), out.toString()).apply();
     }
 
-    private void delete(File file) {
-        ui.confirm("Delete " + file.getName() + "?", "This can't be undone.", "Delete",
-                () -> inBackground(() -> Projects.delete(file)));
+    private void delete(Pane from, List<File> chosen) {
+        String what = chosen.size() == 1 ? chosen.get(0).getName() : chosen.size() + " items";
+        ui.confirm("Delete " + what + "?", "This can't be undone.", "Delete", () -> {
+            from.unselect();
+            inBackground(() -> {
+                for (File file : chosen) Projects.delete(file);
+            });
+        });
     }
 
-    private void compress(File file, File target) {
-        File zip = new File(target, file.getName() + ".zip");
-        File out = zip.exists() ? free(target, zip.getName(), "_") : zip;
+    private void compress(List<File> chosen, File target) {
+        File first = chosen.get(0);
+        String name = (chosen.size() == 1 ? first.getName() : first.getParentFile().getName()) + ".zip";
+        File zip = new File(target, name);
+        File out = zip.exists() ? free(target, name, "_") : zip;
         inBackground(() -> {
             try (ZipOutputStream stream = new ZipOutputStream(Files.newOutputStream(out.toPath()))) {
-                zip(stream, file, file.getName(), out);
+                for (File file : chosen) zip(stream, file, file.getName(), out);
             }
         });
     }
@@ -737,40 +868,73 @@ public final class ProjectActivity extends Activity {
         return project.getName() + file.getPath().substring(project.getPath().length());
     }
 
-    private void properties(File file) {
-        View note = ui.inflate(R.layout.item_note);
-        ((TextView) note).setText("Path: " + relative(file)
-                + (file.isDirectory() ? "\nFolder" : "\nSize: " + file.length() + " bytes")
-                + "\nModified: " + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
-                .format(new Date(file.lastModified())));
-        ui.sheet(file.getName(), note);
+    private static long size(File file) {
+        if (!file.isDirectory()) return file.length();
+        long total = 0;
+        File[] children = file.listFiles();
+        if (children != null) for (File child : children) total += size(child);
+        return total;
     }
 
-    private void tools(File file) {
+    private void properties(List<File> chosen) {
+        View note = ui.inflate(R.layout.item_note);
+        File file = chosen.get(0);
+        String text;
+        if (chosen.size() == 1) {
+            text = "Path: " + relative(file)
+                    + (file.isDirectory() ? "\nFolder" : "\nSize: " + file.length() + " bytes")
+                    + "\nModified: " + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
+                    .format(new Date(file.lastModified()));
+        } else {
+            int folders = 0;
+            long total = 0;
+            for (File f : chosen) {
+                if (f.isDirectory()) folders++;
+                total += size(f);
+            }
+            text = "Folders: " + folders + "\nFiles: " + (chosen.size() - folders) + "\nSize: " + total + " bytes";
+        }
+        ((TextView) note).setText(text);
+        ui.sheet(chosen.size() == 1 ? file.getName() : chosen.size() + " items", note);
+    }
+
+    private void tools(Pane from, List<File> chosen) {
         Dialog[] d = new Dialog[1];
         LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
-        menuItem(box, d, "Duplicate", () -> put(file, free(file.getParentFile(), file.getName(), "_copy"), false));
-        menuItem(box, d, "Copy path", () -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                .setPrimaryClip(ClipData.newPlainText("path", relative(file))));
+        menuItem(box, d, "Duplicate", () -> done(from, () -> inBackground(() -> {
+            for (File f : chosen) put(f, free(f.getParentFile(), f.getName(), "_copy"), false);
+        })));
+        menuItem(box, d, chosen.size() == 1 ? "Copy path" : "Copy paths", () -> {
+            StringBuilder paths = new StringBuilder();
+            for (File f : chosen) paths.append(paths.length() > 0 ? "\n" : "").append(relative(f));
+            ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                    .setPrimaryClip(ClipData.newPlainText("path", paths));
+        });
         d[0] = ui.sheet("Tools", box);
     }
 
-    /** Shares a file, or opens it with another app. */
-    private void send(File file, boolean share) {
-        String name = file.getName();
-        String type = MimeTypeMap.getSingleton()
+    /** Shares files, or opens one with another app. */
+    private void send(List<File> chosen, boolean share) {
+        String name = chosen.get(0).getName();
+        String type = chosen.size() > 1 ? "*/*" : MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
         if (type == null) type = "text/plain";
         try {
-            Uri uri = FileProvider.getUriForFile(this, "pro.pixelx.files", file);
-            Intent intent = share
-                    ? new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
-                    : new Intent(Intent.ACTION_VIEW).setDataAndType(uri, type);
-            intent.setClipData(ClipData.newRawUri(name, uri));
+            ArrayList<Uri> uris = new ArrayList<>();
+            for (File f : chosen) uris.add(FileProvider.getUriForFile(this, "pro.pixelx.files", f));
+            Intent intent;
+            if (!share) intent = new Intent(Intent.ACTION_VIEW).setDataAndType(uris.get(0), type);
+            else if (uris.size() == 1) intent = new Intent(Intent.ACTION_SEND).setType(type)
+                    .putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            else intent = new Intent(Intent.ACTION_SEND_MULTIPLE).setType(type)
+                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            ClipData clip = ClipData.newRawUri(name, uris.get(0));
+            for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
+            intent.setClipData(clip);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(Intent.createChooser(intent, name));
         } catch (IllegalArgumentException | ActivityNotFoundException e) {
-            Ui.toast(this, "No app can take this file");
+            Ui.snack(this, "No app can take this file");
         }
     }
 
@@ -789,7 +953,7 @@ public final class ProjectActivity extends Activity {
         Set<String> all = bookmarks();
         all.add(folder.getPath().substring(project.getPath().length()));
         saveBookmarks(all);
-        Ui.toast(this, "Bookmarked " + relative(folder));
+        Ui.snack(this, "Bookmarked " + relative(folder));
     }
 
     private void askName(String title, String initial, String action, java.util.function.Predicate<String> done) {
@@ -805,7 +969,7 @@ public final class ProjectActivity extends Activity {
         askName(folder ? "New folder" : "New file", "", "Create", name -> {
             File created = new File(parent, name);
             if (!Projects.validFileName(name) || created.exists()) {
-                Ui.toast(this, "That name can't be used");
+                Ui.snack(this, "That name can't be used");
                 return false;
             }
             try {
@@ -816,7 +980,7 @@ public final class ProjectActivity extends Activity {
                             Projects.template(project, created).getBytes(StandardCharsets.UTF_8));
                 }
             } catch (IOException e) {
-                Ui.toast(this, "Failed: " + e.getMessage());
+                Ui.snack(this, "Failed: " + e.getMessage());
                 return false;
             }
             refresh();
@@ -828,10 +992,10 @@ public final class ProjectActivity extends Activity {
         askName("Rename", file.getName(), "Rename", name -> {
             File renamed = new File(file.getParentFile(), name);
             if (!Projects.validFileName(name) || renamed.exists()) {
-                Ui.toast(this, "That name can't be used");
+                Ui.snack(this, "That name can't be used");
                 return false;
             }
-            if (!file.renameTo(renamed)) Ui.toast(this, "Rename failed");
+            if (!file.renameTo(renamed)) Ui.snack(this, "Rename failed");
             else retab(file, renamed);
             refresh();
             return true;
@@ -841,24 +1005,29 @@ public final class ProjectActivity extends Activity {
     private void projectMenu() {
         Dialog[] d = new Dialog[1];
         LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
+        section(box, "Project");
+        drawerItem(box, d, R.drawable.ic_play, getString(R.string.build_apk),
+                () -> BuildDialog.build(this, project));
+        drawerItem(box, d, R.drawable.ic_library, getString(R.string.libraries), this::dependencies);
         Switch androidx = (Switch) ui.add(box, R.layout.item_library_switch);
         androidx.setText(R.string.androidx);
+        androidx.setPadding(ui.dp(20), ui.dp(8), ui.dp(16), ui.dp(8));
         androidx.setChecked(Projects.usesAndroidx(project));
         androidx.setOnCheckedChangeListener((v, on) -> {
             try {
                 Projects.setUsesAndroidx(project, on);
                 refresh();
             } catch (IOException e) {
-                Ui.toast(this, "Could not update config.json: " + e.getMessage());
+                Ui.snack(this, "Could not update config.json: " + e.getMessage());
             }
         });
-        menuItem(box, d, "Libraries", this::dependencies);
-        for (String mark : bookmarks()) {
+        Set<String> marks = bookmarks();
+        if (!marks.isEmpty()) section(box, "Bookmarks \u2022 hold to remove");
+        for (String mark : marks) {
             File folder = new File(project.getPath() + mark);
             if (!folder.isDirectory()) continue;
-            menuItem(box, d, "★ " + relative(folder) + "/", () -> active.go(folder));
-            // hold to remove
-            box.getChildAt(box.getChildCount() - 1).setOnLongClickListener(v -> {
+            View item = drawerItem(box, d, R.drawable.ic_bookmark, relative(folder) + "/", () -> active.go(folder));
+            item.setOnLongClickListener(v -> {
                 Set<String> all = bookmarks();
                 all.remove(mark);
                 saveBookmarks(all);
@@ -866,7 +1035,22 @@ public final class ProjectActivity extends Activity {
                 return true;
             });
         }
-        d[0] = ui.sheet(Projects.label(project), box);
+        d[0] = ui.drawer(Projects.label(project), box);
+    }
+
+    private void section(LinearLayout box, String title) {
+        ((TextView) ui.add(box, R.layout.item_drawer_section)).setText(title);
+    }
+
+    private View drawerItem(LinearLayout box, Dialog[] drawer, int icon, String text, Runnable run) {
+        TextView item = (TextView) ui.add(box, R.layout.item_drawer);
+        item.setText(text);
+        item.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+        item.setOnClickListener(v -> {
+            drawer[0].dismiss();
+            run.run();
+        });
+        return item;
     }
 
     /** Picks which of the downloaded libraries this project uses. */
@@ -877,7 +1061,7 @@ public final class ProjectActivity extends Activity {
             chosen = new ArrayList<>(ProjectConfig.dependencies(project));
             all = Libraries.list(LibrariesSheet.cache(this), LibrariesSheet.projects(this));
         } catch (IOException e) {
-            Ui.toast(this, e.getMessage());
+            Ui.snack(this, e.getMessage());
             return;
         }
         // Listed in config.json but not downloaded, as in an imported project: still shown.
@@ -920,7 +1104,7 @@ public final class ProjectActivity extends Activity {
             try {
                 ProjectConfig.set_dependencies(project, picked);
             } catch (IOException e) {
-                Ui.toast(this, "Could not update config.json: " + e.getMessage());
+                Ui.snack(this, "Could not update config.json: " + e.getMessage());
                 return;
             }
             d[0].dismiss();

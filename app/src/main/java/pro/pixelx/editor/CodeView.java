@@ -20,6 +20,7 @@ public class CodeView extends View {
     public interface Listener { void onChanged(); }
     public Listener listener;
     public boolean modified;
+    private String savedText = "";   // as on disk, to see when undo leads back to it
     private final ArrayList<String> lines = new ArrayList<>();
     private int[] states = new int[1];
     private int lang, row, col, composing;
@@ -1054,6 +1055,13 @@ public class CodeView extends View {
         row = (Integer) u[1]; col = (Integer) u[2];
         composing = 0;
         edited();
+        if (getText().equals(savedText)) { modified = false; notifyChanged(); }
+    }
+
+    /** The text as it is now is what the file holds. */
+    public void markSaved() {
+        savedText = getText();
+        modified = false;
     }
 
     private void fill(String text) {
@@ -1069,7 +1077,7 @@ public class CodeView extends View {
         ident.detect(lines);
         file = null;
         row = col = composing = 0; sx = sy = 0;
-        modified = false;
+        markSaved();
         undo.clear();
         redo.clear();
         notifyChanged();

@@ -178,7 +178,7 @@ public final class EditorActivity extends Activity {
             into.shownModified = false;
             return true;
         } catch (IOException e) {
-            Ui.toast(this, "Can't open " + from.getName() + " (only UTF-8 text up to 1 MB)");
+            Ui.snack(this, "Can't open " + from.getName() + " (only UTF-8 text up to 1 MB)");
             return false;
         }
     }
@@ -386,7 +386,7 @@ public final class EditorActivity extends Activity {
                 main.post(() -> offer(on, at, broken, text, result, errorOf(before, at)));
             });
         };
-        Ui.toast(this, "Looking for a fix ...");
+        Ui.snack(this, "Looking for a fix ...");
         if (settings.ai() && AiPlugin.fixes(this)) {
             AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, after.toString(),
                     QuickFix.code(errorOf(before, at)), verify);
@@ -429,7 +429,7 @@ public final class EditorActivity extends Activity {
     private void offer(Tab on, int at, String broken, String text, String line, String error) {
         if (isFinishing() || on != tab || !on.view.getText().equals(text)) return;
         if (line == null) {
-            Ui.toast(this, "No fix found that passes the check");
+            Ui.snack(this, "No fix found that passes the check");
             return;
         }
         Dialog[] d = new Dialog[1];
@@ -478,20 +478,20 @@ public final class EditorActivity extends Activity {
     /** Every file of the project; a tap on a finding opens it there. */
     private void checkProject() {
         if (!save()) return;
-        Ui.toast(this, "Checking the project ...");
+        Ui.snack(this, "Checking the project ...");
         checker.execute(() -> {
             Map<File, List<Problem>> found;
             try {
                 found = ProjectCheck.check_all(getApplicationContext(), project);
             } catch (Throwable e) {
                 Log.e("PixelX", "Could not check the project", e);
-                main.post(() -> Ui.toast(this, "Check failed: " + e.getMessage()));
+                main.post(() -> Ui.snack(this, "Check failed: " + e.getMessage()));
                 return;
             }
             main.post(() -> {
                 if (isFinishing()) return;
                 if (found.isEmpty()) {
-                    Ui.toast(this, "No problems found");
+                    Ui.snack(this, "No problems found");
                     return;
                 }
                 Dialog[] d = new Dialog[1];
@@ -555,6 +555,7 @@ public final class EditorActivity extends Activity {
     private void showPosition() {
         name.setText((tab.view.modified ? "● " : "") + file.getName());
         position.setText(tab.view.lineColumn());
+        Ui.enable(findViewById(R.id.save), tab.view.modified);
     }
 
     /** Saves the file on screen; the others were saved when their tab was left. */
@@ -564,11 +565,11 @@ public final class EditorActivity extends Activity {
             Files.write(file.toPath(),
                     tab.view.getText().replace("\n", tab.eol).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            Ui.toast(this, "Could not save " + file.getName() + ": " + e.getMessage());
+            Ui.snack(this, "Could not save " + file.getName() + ": " + e.getMessage());
             return false;
         }
         tab.stamp = file.lastModified();
-        tab.view.modified = false;
+        tab.view.markSaved();
         tab.shownModified = false;
         tab.view.rescan();
         showTabs();
@@ -583,7 +584,7 @@ public final class EditorActivity extends Activity {
             case "kt": case "kts": language = CodeFormatter.Language.KOTLIN; break;
             case "xml": language = CodeFormatter.Language.XML; break;
             default:
-                Ui.toast(this, "The formatter handles Java, Kotlin and XML");
+                Ui.snack(this, "The formatter handles Java, Kotlin and XML");
                 return;
         }
         CodeView view = tab.view;
@@ -610,16 +611,34 @@ public final class EditorActivity extends Activity {
     private void menu() {
         Dialog[] d = new Dialog[1];
         LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
-        menuItem(box, d, "Build APK", () -> {
+        section(box, "Project");
+        drawerItem(box, d, R.drawable.ic_play, "Build APK", () -> {
             if (save()) BuildDialog.build(this, project);
         });
-        menuItem(box, d, "Check project for problems", this::checkProject);
-        menuItem(box, d, "Settings", () -> startActivity(new Intent(this, SettingsActivity.class)));
-        menuItem(box, d, "Select all", () -> tab.view.selectAll());
-        menuItem(box, d, "Copy", () -> tab.view.copy());
-        menuItem(box, d, "Cut", () -> tab.view.cut());
-        menuItem(box, d, "Paste", () -> tab.view.paste());
-        d[0] = ui.sheet(file.getName(), box);
+        drawerItem(box, d, R.drawable.ic_check, "Check project for problems", this::checkProject);
+        section(box, "Edit");
+        drawerItem(box, d, R.drawable.ic_select_all, "Select all", () -> tab.view.selectAll());
+        drawerItem(box, d, R.drawable.ic_copy, "Copy", () -> tab.view.copy());
+        drawerItem(box, d, R.drawable.ic_cut, "Cut", () -> tab.view.cut());
+        drawerItem(box, d, R.drawable.ic_paste, "Paste", () -> tab.view.paste());
+        section(box, "App");
+        drawerItem(box, d, R.drawable.ic_settings, "Settings",
+                () -> startActivity(new Intent(this, SettingsActivity.class)));
+        d[0] = ui.drawer(file.getName(), box);
+    }
+
+    private void section(LinearLayout box, String title) {
+        ((TextView) ui.add(box, R.layout.item_drawer_section)).setText(title);
+    }
+
+    private void drawerItem(LinearLayout box, Dialog[] drawer, int icon, String text, Runnable run) {
+        TextView item = (TextView) ui.add(box, R.layout.item_drawer);
+        item.setText(text);
+        item.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+        item.setOnClickListener(v -> {
+            drawer[0].dismiss();
+            run.run();
+        });
     }
 
     @Override

@@ -81,7 +81,7 @@ final class LibrariesSheet {
             }
             String found = Dependencies.parse(input.getText().toString());
             if (found == null) {
-                Ui.toast(ui.context, "Enter it like com.google.code.gson:gson:2.11.0");
+                Ui.snack(ui.context, "Enter it like com.google.code.gson:gson:2.11.0");
                 return;
             }
             input.setText("");
@@ -101,14 +101,14 @@ final class LibrariesSheet {
             if (dirs != null) {
                 for (File dir : dirs) {
                     if (ProjectConfig.dependencies(dir).contains(item)) {
-                        Ui.toast(ui.context, "Used by " + pro.pixelx.project.Projects.label(dir));
+                        Ui.snack(ui.context, "Used by " + pro.pixelx.project.Projects.label(dir));
                         return;
                     }
                 }
             }
             Libraries.remove(cache(context), projects(context), item);
         } catch (IOException e) {
-            Ui.toast(ui.context, e.getMessage());
+            Ui.snack(ui.context, e.getMessage());
         }
         redraw.run();
     }
@@ -136,7 +136,7 @@ final class LibrariesSheet {
             MAIN.post(() -> {
                 running = null;
                 show(done);
-                Ui.toast(context, done);
+                Ui.snack(context, done);
             });
         }).start();
     }

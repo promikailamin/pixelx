@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+    <View android:id="@+id/scrim" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@color/scrim" android:visibility="invisible" />
+    <FrameLayout android:id="@+id/holder" android:layout_width="288dp" android:layout_height="match_parent"
+        android:layout_gravity="right" android:visibility="invisible">
+        <pro.pixelx.ui.DrawerPanel android:id="@+id/sheet" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:orientation="vertical" android:background="@color/surface"
+            android:clickable="true">
+            <TextView android:id="@+id/title" style="@style/Line" android:textSize="19sp"
+                android:fontFamily="sans-serif-medium" android:paddingLeft="20dp" android:paddingRight="20dp"
+                android:paddingTop="8dp" android:paddingBottom="16dp" />
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#22FFFFFF" />
+            <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+                <FrameLayout android:id="@+id/content" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </ScrollView>
+        </pro.pixelx.ui.DrawerPanel>
+    </FrameLayout>
+</FrameLayout>

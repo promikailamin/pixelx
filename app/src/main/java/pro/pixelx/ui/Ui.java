@@ -15,6 +15,7 @@ import android.view.animation.Animation;
 import android.view.animation.AnimationUtils;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import pro.pixelx.R;
@@ -25,6 +26,7 @@ final class Ui {
 
     Ui(Activity context) {
         this.context = context;
+        Snack.watch(context);
     }
 
     int dp(int value) {
@@ -56,18 +58,46 @@ final class Ui {
 
     /** A Material bottom sheet with a fading scrim; see res/layout/sheet.xml and res/anim. */
     Dialog sheet(String title, View content) {
+        return panel(R.layout.sheet, title, content, R.anim.sheet_in, R.anim.sheet_out);
+    }
+
+    /** A bottom sheet that is four fifths of the screen high, with the content filling it. */
+    Dialog tallSheet(String title, View content) {
+        SheetDialog d = panel(R.layout.sheet, title, content, R.anim.sheet_in, R.anim.sheet_out);
+        View sheet = d.findViewById(R.id.sheet);
+        sheet.getLayoutParams().height = context.getResources().getDisplayMetrics().heightPixels * 4 / 5;
+        View frame = d.findViewById(R.id.content);
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) frame.getLayoutParams();
+        p.height = 0;
+        p.weight = 1;
+        content.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
+        return d;
+    }
+
+    /** A navigation drawer from the right edge; a tap beside it or a swipe to the right closes it. */
+    Dialog drawer(String title, View content) {
+        SheetDialog d = panel(R.layout.drawer, title, content, R.anim.drawer_in, R.anim.drawer_out);
+        ((DrawerPanel) d.findViewById(R.id.sheet)).onClose = d::dismiss;
+        return d;
+    }
+
+    private SheetDialog panel(int layout, String title, View content, int in, int out) {
         final SheetDialog d = new SheetDialog(context);
+        d.setOwnerActivity(context);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        View root = inflate(R.layout.sheet);
+        View root = inflate(layout);
         View scrim = root.findViewById(R.id.scrim);
         View holder = root.findViewById(R.id.holder);
         ((TextView) root.findViewById(R.id.title)).setText(title);
         ((FrameLayout) root.findViewById(R.id.content)).addView(content, ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        scrim.setOnClickListener(v -> d.dismiss());
+        scrim.setOnClickListener(v -> {
+            if (!d.locked) d.dismiss();
+        });
 
         d.scrim = scrim;
         d.holder = holder;
+        d.out = out;
         d.setContentView(root);
         Window w = d.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -81,14 +111,15 @@ final class Ui {
         SheetDialog previous = current != null && current.closing && current.isShowing() ? current : null;
         current = d;
         if (previous != null) scrim.setVisibility(View.VISIBLE);
-        clearSystemBars(w, root, holder);
+        clearSystemBars(w, root, holder, layout == R.layout.drawer);
         d.show();
+        Snack.opened(d);
         // start on the next frame: the first one is busy building the window
         holder.postOnAnimation(() -> {
             if (previous != null) previous.finishDismiss();
             if (d.closing) return;
             holder.setVisibility(View.VISIBLE);
-            holder.startAnimation(AnimationUtils.loadAnimation(context, R.anim.sheet_in));
+            holder.startAnimation(AnimationUtils.loadAnimation(context, in));
             if (previous == null) {
                 scrim.setVisibility(View.VISIBLE);
                 scrim.startAnimation(AnimationUtils.loadAnimation(context, R.anim.scrim_in));
@@ -97,10 +128,17 @@ final class Ui {
         return d;
     }
 
+    /** Keeps a sheet open against the back button and taps beside it, or lets it go again. */
+    static void lock(Dialog d, boolean locked) {
+        ((SheetDialog) d).locked = locked;
+        d.setCancelable(!locked);
+    }
+
     /** Slides down before removing the dialog window; the scrim fades at the same time. */
     private static final class SheetDialog extends Dialog {
         View scrim, holder;
-        boolean closing;
+        int out;
+        boolean closing, locked;
 
         SheetDialog(Activity context) {
             // a full-screen theme: a floating dialog would stop at the system bars
@@ -112,22 +150,24 @@ final class Ui {
             if (closing) return;
             if (!isShowing() || holder == null || holder.getVisibility() != View.VISIBLE) {
                 closing = true;
+                Snack.closed(this);
                 super.dismiss();
                 return;
             }
             closing = true;
+            Snack.closed(this);
             // no second tap on a leaving sheet, and no keyboard resize after it has gone
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
             InputMethodManager keyboard = getContext().getSystemService(InputMethodManager.class);
             keyboard.hideSoftInputFromWindow(holder.getWindowToken(), 0);
-            Animation out = AnimationUtils.loadAnimation(getContext(), R.anim.sheet_out);
-            out.setAnimationListener(new Animation.AnimationListener() {
+            Animation away = AnimationUtils.loadAnimation(getContext(), out);
+            away.setAnimationListener(new Animation.AnimationListener() {
                 @Override public void onAnimationStart(Animation a) {}
                 @Override public void onAnimationRepeat(Animation a) {}
                 // not from inside the drawing pass that ends the animation
                 @Override public void onAnimationEnd(Animation a) { holder.post(SheetDialog.this::finishDismiss); }
             });
-            holder.startAnimation(out);
+            holder.startAnimation(away);
             scrim.startAnimation(AnimationUtils.loadAnimation(getContext(), R.anim.scrim_out));
         }
 
@@ -142,7 +182,7 @@ final class Ui {
      * keyboard through its own margins.
      */
     @SuppressWarnings("deprecation")
-    private void clearSystemBars(Window w, View root, View holder) {
+    private void clearSystemBars(Window w, View root, View holder, boolean drawer) {
         w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
                 | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
@@ -182,10 +222,15 @@ final class Ui {
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            holder.setPadding(left, top, right, 0);
             View sheet = holder.findViewById(R.id.sheet);
-            int inner = context.getResources().getDimensionPixelSize(R.dimen.sheet_padding);
-            sheet.setPadding(inner, inner, inner, inner + bottom);
+            if (drawer) {
+                // the drawer itself runs behind the bars, only its rows keep clear of them
+                sheet.setPadding(0, top + dp(12), right, bottom);
+            } else {
+                holder.setPadding(left, top, right, 0);
+                int inner = context.getResources().getDimensionPixelSize(R.dimen.sheet_padding);
+                sheet.setPadding(inner, inner, inner, inner + bottom);
+            }
             return insets;
         });
     }
@@ -211,7 +256,8 @@ final class Ui {
         d[0] = sheet(title, box);
     }
 
-    static void toast(Context c, String message) {
-        android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_LONG).show();
+    /** A short message at the bottom of the screen; it takes the place of the one before. */
+    static void snack(Context c, String message) {
+        Snack.show(c, message);
     }
 }

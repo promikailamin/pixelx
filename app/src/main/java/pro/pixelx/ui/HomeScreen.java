@@ -45,8 +45,7 @@ public final class HomeScreen {
         this.open = open;
 
         view = ui.inflate(R.layout.screen_home);
-        view.findViewById(R.id.plugins).setOnClickListener(v -> activity.startActivity(
-                new android.content.Intent(activity, PluginsActivity.class)));
+        view.findViewById(R.id.plugins).setOnClickListener(v -> PluginsSheet.show(ui));
         view.findViewById(R.id.libraries).setOnClickListener(v -> LibrariesSheet.show(ui));
         view.findViewById(R.id.settings).setOnClickListener(v -> activity.startActivity(
                 new android.content.Intent(activity, SettingsActivity.class)));
@@ -76,14 +75,14 @@ public final class HomeScreen {
     private void delete(Entry entry) {
         ui.confirm("Delete " + entry.label + "?", "All of its files are removed. This can't be undone.", "Delete", () -> {
             if (Builder.is_busy() && entry.dir.getAbsolutePath().equals(Builder.latest_project())) {
-                Ui.toast(ui.context, "This project is being built");
+                Ui.snack(ui.context, "This project is being built");
                 return;
             }
             try {
                 Projects.delete(entry.dir);
                 Projects.delete(new File(ui.context.getFilesDir(), "work/" + entry.dir.getName()));
             } catch (IOException e) {
-                Ui.toast(ui.context, "Delete failed: " + e.getMessage());
+                Ui.snack(ui.context, "Delete failed: " + e.getMessage());
             }
             refresh();
         });

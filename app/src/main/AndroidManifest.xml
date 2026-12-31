@@ -39,7 +39,6 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
 
         <activity android:name=".ui.SettingsActivity" />
-        <activity android:name=".ui.PluginsActivity" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
