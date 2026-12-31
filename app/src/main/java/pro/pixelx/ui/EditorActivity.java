@@ -41,6 +41,7 @@ import java.util.function.Consumer;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.analysis.Analyzer;
 import pro.pixelx.analysis.Problem;
+import pro.pixelx.analysis.QuickFix;
 import pro.pixelx.R;
 import pro.pixelx.editor.AndroidIndex;
 import pro.pixelx.editor.CodeView;
@@ -287,9 +288,10 @@ public final class EditorActivity extends Activity {
             return;
         }
         boolean java = error && file != null && file.getName().endsWith(".java");
-        boolean listener = java && tab.view.lineText(tab.view.line()).contains(LISTENER);
-        boolean fixable = listener || java && settings.ai() && AiPlugin.fixes(this);
-        if (fixable) message.setText(out.append(listener ? "\nTap to fix" : "\nTap to fix with AI"));
+        // Rules may know the answer even without PixelX AI.
+        boolean rules = java && !rulesFor(tab, tab.view.line()).isEmpty();
+        boolean fixable = rules || java && settings.ai() && AiPlugin.fixes(this);
+        if (fixable) message.setText(out.append("\nTap to fix"));
         message.setOnClickListener(fixable ? v -> fix() : null);
         message.setClickable(fixable);
     }
@@ -311,7 +313,24 @@ public final class EditorActivity extends Activity {
         return here ? all : Collections.emptySet();
     }
 
-    /** Asks PixelX AI for the marked line again, and offers only what the checker accepts. */
+    /** The error of a line that the checker reported first. */
+    private static String errorOf(List<Problem> problems, int at) {
+        for (Problem p : problems) if (p.error && p.line - 1 == at) return p.message;
+        return "";
+    }
+
+    private List<String> rulesFor(Tab on, int at) {
+        String message = errorOf(on.problems, at);
+        if (message.isEmpty()) return Collections.emptyList();
+        String wrong = QuickFix.unknown(message);
+        Set<String> names = wrong == null ? Collections.emptySet() : on.view.similarNames(at, wrong);
+        return QuickFix.of(on.view.lineText(at), message, names);
+    }
+
+    /**
+     * Tries what the rules propose, then what PixelX AI does, and offers the first line the checker
+     * accepts.
+     */
     private void fix() {
         Tab on = tab;
         File of = file;
@@ -320,16 +339,22 @@ public final class EditorActivity extends Activity {
         String broken = on.view.lineText(at);
         List<Problem> before = on.problems;
         String[] lines = text.split("\n", -1);
-        StringBuilder prefix = new StringBuilder();
+        StringBuilder prefix = new StringBuilder(), after = new StringBuilder();
         for (int i = 0; i < at; i++) prefix.append(lines[i]).append('\n');
+        for (int i = at + 1; i < Math.min(lines.length, at + 12); i++) after.append(lines[i]).append('\n');
         String indent = broken.substring(0, broken.length() - broken.replaceAll("^\\s+", "").length());
+        List<String> rules = rulesFor(on, at);
+
         Consumer<String[]> verify = found -> {
             if (isFinishing() || checker.isShutdown()) return;
             checker.execute(() -> {
+                List<String> candidates = new ArrayList<>(rules);
+                // The model's lines must still say what the broken one said.
+                for (String line : found) if (keepsMeaning(broken, line)) candidates.add(line);
                 String good = null;
-                for (String candidate : found) {
+                for (String candidate : candidates) {
                     String line = indent + candidate.trim();
-                    if (line.equals(broken) || !keepsMeaning(broken, candidate)) continue;
+                    if (line.equals(broken)) continue;
                     lines[at] = line;
                     try {
                         if (accepts(ProjectCheck.check(getApplicationContext(), project, of,
@@ -346,16 +371,15 @@ public final class EditorActivity extends Activity {
                 main.post(() -> offer(on, at, broken, text, result));
             });
         };
-        // "this" is no listener here: give the call one of its own. That needs no model.
-        if (broken.contains(LISTENER)) {
-            verify.accept(new String[]{broken.replace(LISTENER, "setOnClickListener(v -> {})")});
-            return;
-        }
         Ui.toast(this, "Looking for a fix ...");
-        AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, verify);
+        if (settings.ai() && AiPlugin.fixes(this)) {
+            AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, after.toString(),
+                    QuickFix.code(errorOf(before, at)), verify);
+        } else {
+            verify.accept(new String[0]);
+        }
     }
 
-    private static final String LISTENER = "setOnClickListener(this)";
     private static final Pattern NAME = Pattern.compile("[A-Za-z_]\\w+");
 
     /**
@@ -369,27 +393,10 @@ public final class EditorActivity extends Activity {
             String name = m.group().toLowerCase(Locale.ROOT);
             int allowed = name.length() < 4 ? 1 : 2;
             boolean kept = false;
-            for (String other : names) kept |= distance(name, other) <= allowed;
+            for (String other : names) kept |= QuickFix.distance(name, other) <= allowed;
             if (!kept) return false;
         }
         return true;
-    }
-
-    /** Letters to add, remove or change to get from one word to the other. */
-    private static int distance(String a, String b) {
-        int[] row = new int[b.length() + 1];
-        for (int j = 0; j <= b.length(); j++) row[j] = j;
-        for (int i = 1; i <= a.length(); i++) {
-            int corner = row[0];
-            row[0] = i;
-            for (int j = 1; j <= b.length(); j++) {
-                int above = row[j];
-                row[j] = Math.min(Math.min(above, row[j - 1]) + 1,
-                        corner + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
-                corner = above;
-            }
-        }
-        return row[b.length()];
     }
 
     /** The line has no error any more, and no new error appeared elsewhere. */

@@ -28,6 +28,7 @@ public final class AiPlugin {
     // Written on THREAD only.
     private static volatile Object engine;
     private static Method complete, cancel, fix, close;    // fix and close: newer plugins only
+    private static boolean repairs;      // fix takes the error's kind and the lines below
     private static long loadedAt;
     private static volatile int latest;
 
@@ -92,15 +93,16 @@ public final class AiPlugin {
      * Asks for other ways to write a broken line. The candidates, possibly none, come on the UI
      * thread; the caller has to check them, the model only proposes.
      */
-    public static void fix(Context context, String facts, String prefix, String broken,
-                           Consumer<String[]> answer) {
+    public static void fix(Context context, String facts, String prefix, String broken, String after,
+                           String code, Consumer<String[]> answer) {
         Context app = context.getApplicationContext();
         int request = stop();
         THREAD.execute(() -> {
             String[] found = new String[0];
             try {
                 if (request == latest && load(app) && fix != null)
-                    found = (String[]) fix.invoke(engine, facts, prefix, broken, 5);
+                    found = (String[]) (repairs ? fix.invoke(engine, facts, prefix, broken, after, code, 5)
+                            : fix.invoke(engine, facts, prefix, broken, 5));
             } catch (Exception | OutOfMemoryError | LinkageError e) {
                 Log.e("PixelX", "PixelX AI failed", e);
             }
@@ -157,9 +159,16 @@ public final class AiPlugin {
         complete = type.getMethod("complete", String.class, String.class, int.class, float.class,
                 Consumer.class);
         cancel = type.getMethod("cancel");
+        repairs = false;
         try {
-            fix = type.getMethod("fix", String.class, String.class, String.class, int.class);
             close = type.getMethod("close");
+            try {
+                fix = type.getMethod("repair", String.class, String.class, String.class, String.class,
+                        String.class, int.class);
+                repairs = true;
+            } catch (NoSuchMethodException e) {
+                fix = type.getMethod("fix", String.class, String.class, String.class, int.class);
+            }
         } catch (NoSuchMethodException e) {
             fix = close = null;
         }

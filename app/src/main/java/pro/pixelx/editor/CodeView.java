@@ -495,6 +495,9 @@ public class CodeView extends View {
         edited();
     }
 
+    /** Names that could have been meant where the line at "at" has an unknown one. */
+    public java.util.Set<String> similarNames(int at, String wrong) { return index.similar(lines, at, wrong, file); }
+
     public String lineText(int at) { return at >= 0 && at < lines.size() ? lines.get(at) : ""; }
 
     /** Puts other text on a line, as one step that undo takes back. */
