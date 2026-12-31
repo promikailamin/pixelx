@@ -37,6 +37,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.function.Consumer;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.analysis.Analyzer;
 import pro.pixelx.analysis.Problem;
@@ -285,9 +286,10 @@ public final class EditorActivity extends Activity {
             message.setClickable(true);
             return;
         }
-        boolean fixable = error && file != null && file.getName().endsWith(".java") && settings.ai()
-                && AiPlugin.fixes(this);
-        if (fixable) message.setText(out.append("\nTap to fix with AI"));
+        boolean java = error && file != null && file.getName().endsWith(".java");
+        boolean listener = java && tab.view.lineText(tab.view.line()).contains(LISTENER);
+        boolean fixable = listener || java && settings.ai() && AiPlugin.fixes(this);
+        if (fixable) message.setText(out.append(listener ? "\nTap to fix" : "\nTap to fix with AI"));
         message.setOnClickListener(fixable ? v -> fix() : null);
         message.setClickable(fixable);
     }
@@ -321,14 +323,13 @@ public final class EditorActivity extends Activity {
         StringBuilder prefix = new StringBuilder();
         for (int i = 0; i < at; i++) prefix.append(lines[i]).append('\n');
         String indent = broken.substring(0, broken.length() - broken.replaceAll("^\\s+", "").length());
-        Ui.toast(this, "Looking for a fix ...");
-        AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, found -> {
+        Consumer<String[]> verify = found -> {
             if (isFinishing() || checker.isShutdown()) return;
             checker.execute(() -> {
                 String good = null;
                 for (String candidate : found) {
                     String line = indent + candidate.trim();
-                    if (line.equals(broken)) continue;
+                    if (line.equals(broken) || !keepsMeaning(broken, candidate)) continue;
                     lines[at] = line;
                     try {
                         if (accepts(ProjectCheck.check(getApplicationContext(), project, of,
@@ -344,7 +345,51 @@ public final class EditorActivity extends Activity {
                 String result = good;
                 main.post(() -> offer(on, at, broken, text, result));
             });
-        });
+        };
+        // "this" is no listener here: give the call one of its own. That needs no model.
+        if (broken.contains(LISTENER)) {
+            verify.accept(new String[]{broken.replace(LISTENER, "setOnClickListener(v -> {})")});
+            return;
+        }
+        Ui.toast(this, "Looking for a fix ...");
+        AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, verify);
+    }
+
+    private static final String LISTENER = "setOnClickListener(this)";
+    private static final Pattern NAME = Pattern.compile("[A-Za-z_]\\w+");
+
+    /**
+     * A line that compiles is not yet a fix: every name of the broken line has to be in it, give or
+     * take a typing mistake. Otherwise the model could "fix" a line by writing a different one.
+     */
+    private static boolean keepsMeaning(String broken, String candidate) {
+        List<String> names = new ArrayList<>();
+        for (Matcher m = NAME.matcher(candidate); m.find(); ) names.add(m.group().toLowerCase(Locale.ROOT));
+        for (Matcher m = NAME.matcher(broken); m.find(); ) {
+            String name = m.group().toLowerCase(Locale.ROOT);
+            int allowed = name.length() < 4 ? 1 : 2;
+            boolean kept = false;
+            for (String other : names) kept |= distance(name, other) <= allowed;
+            if (!kept) return false;
+        }
+        return true;
+    }
+
+    /** Letters to add, remove or change to get from one word to the other. */
+    private static int distance(String a, String b) {
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int corner = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int above = row[j];
+                row[j] = Math.min(Math.min(above, row[j - 1]) + 1,
+                        corner + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                corner = above;
+            }
+        }
+        return row[b.length()];
     }
 
     /** The line has no error any more, and no new error appeared elsewhere. */
