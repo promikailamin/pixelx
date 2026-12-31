@@ -9,6 +9,9 @@ on:
     branches: [ main ]
     paths: [ "plugins/kotlin/**", "app/libs/javax.jar", ".github/workflows/plugin_kotlin.yml" ]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -68,7 +71,6 @@ jobs:
           PIXELX_KEYSTORE_PASSWORD: ${{ secrets.PIXELX_KEYSTORE_PASSWORD }}
         run: ./gradlew :plugins:kotlin:assembleRelease --no-daemon
 
-      # PixelX only accepts a plugin signed with its own key.
       - name: Check the signing key was used
         run: |
           if [ -z "$PIXELX_KEYSTORE" ]; then
@@ -83,3 +85,19 @@ jobs:
           path: plugins/kotlin/build/outputs/apk/release/*.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish to latest release
+        if: success() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls plugins/kotlin/build/outputs/apk/release/*.apk | head -n 1)
+          python3 .github/scripts/publish_release.py \
+            --key kotlin \
+            --name "PixelX Kotlin" \
+            --package pro.pixelx.kotlin \
+            --version-code 1 \
+            --version-name 0.0.1 \
+            --commit "$GITHUB_SHA" \
+            --asset pixelx-kotlin.apk \
+            --file "$APK"

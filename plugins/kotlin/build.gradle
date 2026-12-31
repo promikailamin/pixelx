@@ -9,6 +9,10 @@ import org.objectweb.asm.commons.Remapper
 
 apply plugin: "com.android.application"
 
+def commitHash = (System.getenv("GITHUB_SHA") ?: {
+    try { "git rev-parse HEAD".execute().text.trim() } catch (Throwable ignored) { "" }
+}() ?: "dev").trim()
+
 // "PixelX Kotlin": the Kotlin compiler as dex code. PixelX loads it from this installed APK, so the
 // main app stays small. Nothing here is shrunk: the compiler finds its classes by name.
 def kotlinVersion = "2.4.21"
@@ -155,7 +159,8 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = 1
-        versionName = kotlinVersion
+        versionName = "0.0.1"
+        manifestPlaceholders = [commitHash: commitHash]
     }
 
     packaging {

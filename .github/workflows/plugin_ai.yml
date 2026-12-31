@@ -15,7 +15,6 @@ permissions:
   contents: write
 
 jobs:
-  # The C runner on real ARM hardware, with the trained model, against PyTorch.
   native:
     runs-on: ubuntu-24.04-arm
     defaults:
@@ -102,7 +101,6 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      # PixelX only accepts a plugin signed with its own key.
       - name: Check the signing key was used
         if: steps.model.outputs.found == 'true'
         run: |
@@ -118,3 +116,19 @@ jobs:
           path: plugins/ai/plugin/build/outputs/apk/release/*.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish to latest release
+        if: success() && steps.model.outputs.found == 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls plugin/build/outputs/apk/release/*.apk | head -n 1)
+          python3 "$GITHUB_WORKSPACE/.github/scripts/publish_release.py" \
+            --key ai \
+            --name "PixelX AI" \
+            --package pro.pixelx.ai \
+            --version-code 1 \
+            --version-name 0.0.1 \
+            --commit "$GITHUB_SHA" \
+            --asset pixelx-ai.apk \
+            --file "$APK"

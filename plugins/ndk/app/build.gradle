@@ -1,5 +1,9 @@
 apply plugin: "com.android.application"
 
+def commitHash = (System.getenv("GITHUB_SHA") ?: {
+    try { "git rev-parse HEAD".execute().text.trim() } catch (Throwable ignored) { "" }
+}() ?: "dev").trim()
+
 android {
     namespace = "pro.pixelx.ndk"
     compileSdk = 37
@@ -8,8 +12,9 @@ android {
         applicationId = "pro.pixelx.ndk"
         minSdk = 28                 // the toolchain is built against Android 9
         targetSdk = 34
-        versionCode = 3
-        versionName = "r30-3"
+        versionCode = 1
+        versionName = "0.0.1"
+        manifestPlaceholders = [commitHash: commitHash]
     }
 
     packaging {

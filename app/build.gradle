@@ -2,6 +2,10 @@ import javax.inject.Inject
 
 apply plugin: "com.android.application"
 
+def commitHash = (System.getenv("GITHUB_SHA") ?: {
+    try { "git rev-parse HEAD".execute().text.trim() } catch (Throwable ignored) { "" }
+}() ?: "dev").trim()
+
 // Libraries that apps built ON THE PHONE can use. Gradle downloads them with ALL their
 // dependencies and we ship the .aar/.jar files as assets. They are not part of PixelX's own code.
 def sampleLibsConfig = configurations.create("sampleLibs") {
@@ -49,6 +53,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.0.1"
+        manifestPlaceholders = [commitHash: commitHash]
 
         // 64-bit phones only: aapt2 is shipped for arm64.
         ndk {

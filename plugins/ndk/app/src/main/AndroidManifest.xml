@@ -11,5 +11,8 @@
         <meta-data
             android:name="pro.pixelx.ndk.api"
             android:value="1" />
+        <meta-data
+            android:name="pro.pixelx.commit"
+            android:value="${commitHash}" />
     </application>
 </manifest>

@@ -9,6 +9,9 @@ on:
     paths: [ "plugins/ndk/**", ".github/workflows/plugin_ndk.yml" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,7 +31,6 @@ jobs:
       - name: Accept SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
-      # The tools are in the repository, split into parts. Nothing is downloaded or compiled.
       - name: Unpack the toolchain
         run: |
           (cd prebuilt && sha256sum -c SHA256SUMS)
@@ -50,7 +52,6 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      # PixelX only accepts a plugin signed with its own key.
       - name: Check the signing key was used
         run: |
           if [ -z "$PIXELX_KEYSTORE" ]; then
@@ -64,3 +65,19 @@ jobs:
           path: plugins/ndk/app/build/outputs/apk/release/*.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish to latest release
+        if: success() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          python3 "$GITHUB_WORKSPACE/.github/scripts/publish_release.py" \
+            --key ndk \
+            --name "PixelX NDK" \
+            --package pro.pixelx.ndk \
+            --version-code 1 \
+            --version-name 0.0.1 \
+            --commit "$GITHUB_SHA" \
+            --asset pixelx-ndk.apk \
+            --file "$APK"
