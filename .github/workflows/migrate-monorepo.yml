@@ -33,34 +33,17 @@ jobs:
           python3 - << 'PY'
           from pathlib import Path
 
-          # settings.gradle
           p = Path("settings.gradle")
           t = p.read_text()
           t = t.replace('include(":kotlin-plugin")', 'include(":plugins:kotlin")')
           p.write_text(t)
 
-          # plugins/kotlin/build.gradle
           p = Path("plugins/kotlin/build.gradle")
           if p.exists():
               t = p.read_text()
               t = t.replace('file("../app/libs/javax.jar")', 'file("../../app/libs/javax.jar")')
               t = t.replace('files("../app/libs/javax.jar")', 'files("../../app/libs/javax.jar")')
               p.write_text(t)
-
-          # .github/workflows/build.yml
-          p = Path(".github/workflows/build.yml")
-          t = p.read_text()
-          t = t.replace('path: kotlin-plugin/build/outputs/apk/release/*.apk',
-                        'path: plugins/kotlin/build/outputs/apk/release/*.apk')
-          p.write_text(t)
-
-          # .github/workflows/kotlin-device.yml
-          p = Path(".github/workflows/kotlin-device.yml")
-          t = p.read_text()
-          t = t.replace('"kotlin-plugin/**"', '"plugins/kotlin/**"')
-          t = t.replace('./gradlew :kotlin-plugin:assembleRelease', './gradlew :plugins:kotlin:assembleRelease')
-          t = t.replace('cp kotlin-plugin/build/outputs/apk/release/*.apk', 'cp plugins/kotlin/build/outputs/apk/release/*.apk')
-          p.write_text(t)
           PY
 
       - name: Copy pixelx_ai into plugins/ai

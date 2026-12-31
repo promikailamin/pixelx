@@ -3,7 +3,7 @@ name: Kotlin plugin on a device
 on:
   workflow_dispatch:
   pull_request:
-    paths: [ "kotlin-plugin/**", "tools/test/kotlin/**", ".github/workflows/kotlin-device.yml" ]
+    paths: [ "plugins/kotlin/**", "tools/test/kotlin/**", ".github/workflows/kotlin-device.yml" ]
 
 jobs:
   test:
@@ -20,8 +20,8 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           sed -i '/aapt2FromMavenOverride/d' gradle.properties
-          ./gradlew :kotlin-plugin:assembleRelease --no-daemon
-          cp kotlin-plugin/build/outputs/apk/release/*.apk "$RUNNER_TEMP/kotlin.apk"
+          ./gradlew :plugins:kotlin:assembleRelease --no-daemon
+          cp plugins/kotlin/build/outputs/apk/release/*.apk "$RUNNER_TEMP/kotlin.apk"
           cp "$(ls -d "$ANDROID_HOME"/platforms/android-3*/android.jar | tail -1)" "$RUNNER_TEMP/android.jar"
       - name: Allow KVM
         run: |
