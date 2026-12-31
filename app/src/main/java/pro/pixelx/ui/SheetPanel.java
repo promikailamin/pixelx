@@ -11,9 +11,9 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.LinearLayout;
 
 /**
- * The body of a bottom sheet: dragging it down dismisses it, dragging up gives a gentle
- * rubber-band stretch. When locked (non-cancelable), any active drag is cancelled and the
- * sheet returns to its resting position until unlocked.
+ * The body of a bottom sheet: dragging it down dismisses it. Upward dragging is clamped so the
+ * sheet never overscrolls above its resting position. When locked (non-cancelable), any active
+ * drag is cancelled and the sheet returns to its resting position until unlocked.
  */
 public final class SheetPanel extends LinearLayout {
     Runnable onClose;
@@ -95,11 +95,10 @@ public final class SheetPanel extends LinearLayout {
                 if (velocity != null) velocity.addMovement(e);
                 float dx = e.getRawX() - downX;
                 float dy = e.getRawY() - downY;
-                if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.3f) {
-                    int scrollDir = dy > 0 ? -1 : 1;
-                    if (!canChildScroll(this, scrollDir, e.getRawX(), e.getRawY())) {
+                if (dy > slop && dy > Math.abs(dx) * 1.3f) {
+                    if (!canChildScroll(this, -1, e.getRawX(), e.getRawY())) {
                         dragging = true;
-                        downY = e.getRawY() - (startY);
+                        downY = e.getRawY() - startY;
                         return true;
                     }
                 }
@@ -145,8 +144,7 @@ public final class SheetPanel extends LinearLayout {
                         scrim.setAlpha(Math.max(0f, 1f - dy / h));
                     }
                 } else {
-                    float up = Math.max(-48f * dp, dy * 0.28f);
-                    setTranslationY(up);
+                    setTranslationY(0f);
                     if (scrim != null) scrim.setAlpha(1f);
                 }
                 return true;

@@ -107,7 +107,7 @@ public final class UpdaterSheet {
 
     private UpdaterSheet(Ui ui) {
         this.ui = ui;
-        this.activity = ui.activity;
+        this.activity = ui.context;
         this.density = activity.getResources().getDisplayMetrics().density;
         ensureChannel(activity);
     }
