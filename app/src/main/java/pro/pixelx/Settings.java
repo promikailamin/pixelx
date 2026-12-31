@@ -32,7 +32,8 @@ public final class Settings {
     public int textSize() { return number(TEXT_SIZE, 14); }
     public int tabs() { return number(TABS, 10); }
     public boolean liveCheck() { return on(LIVE_CHECK); }
-    public int checkDelay() { return number(CHECK_DELAY, 900); }\n    public boolean warnings() { return on(WARNINGS); }
+    public int checkDelay() { return number(CHECK_DELAY, 900); }
+    public boolean warnings() { return on(WARNINGS); }
     public boolean deepCheck() { return on(DEEP_CHECK); }
     public boolean vibration() { return on(VIBRATION); }
 }
