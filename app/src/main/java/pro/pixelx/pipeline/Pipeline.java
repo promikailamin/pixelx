@@ -245,7 +245,7 @@ public final class Pipeline {
             }
         }
 
-        File native_libs = new File(out, "native");
+        File native_libs = null;
         if (native_code) {
             step("NDK: build C/C++");
             if (c.ndk == null) throw new BuildException("This project has C/C++: PixelX NDK is needed.");
@@ -255,8 +255,29 @@ public final class Pipeline {
                         config.files(c.project_dir, "sourceDirs", "java", "kotlin"),
                         config.files(c.project_dir, "jniLibsDirs", "jniLibs"), jni);
             }
-            NativeBuild.build(c.ndk, jni, native_libs, new File(c.work_dir, "cmake"),
-                    native_options, log, c.cancel);
+            List<String> native_lib_entries = new ArrayList<>();
+            for (Map.Entry<String, List<String>> e : native_options.libraries.entrySet()) {
+                native_lib_entries.add(e.getKey() + "=" + e.getValue());
+            }
+            String ndk_key = BuildCache.key(
+                    NativeBuild.MIN_SDK,
+                    c.ndk.bin.getAbsolutePath(),
+                    c.ndk.root.getAbsolutePath(),
+                    c.ndk.cmake == null ? "" : c.ndk.cmake.getAbsolutePath(),
+                    new File(c.ndk.bin, "clang").length(),
+                    native_options.name == null ? "" : native_options.name,
+                    native_options.c_flags,
+                    native_options.cpp_flags,
+                    native_options.ld_flags,
+                    native_options.cmake_args,
+                    native_options.c_standard == null ? "" : native_options.c_standard,
+                    native_options.cpp_standard == null ? "" : native_options.cpp_standard,
+                    native_options.abis,
+                    native_lib_entries,
+                    jni);
+            native_libs = cache.get("ndk", ndk_key, 4, tmp ->
+                    NativeBuild.build(c.ndk, jni, tmp, new File(c.work_dir, "cmake"),
+                            native_options, log, c.cancel));
         }
 
         // 4. package + align
@@ -270,7 +291,7 @@ public final class Pipeline {
         }
         for (File dir : config.files(c.project_dir, "assetsDirs", "assets")) add_files(extras, "assets/", dir);
         for (File dir : config.files(c.project_dir, "jniLibsDirs", "jniLibs")) add_files(extras, "lib/", dir);
-        add_files(extras, "lib/", native_libs);
+        if (native_libs != null) add_files(extras, "lib/", native_libs);
         if (!processor_jars.isEmpty()) {            // files a processor wrote next to the classes
             File classes = new File(code, "classes");
             for (File f : Files2.list_recursively(classes, "")) {

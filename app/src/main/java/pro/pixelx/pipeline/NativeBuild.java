@@ -178,9 +178,10 @@ public final class NativeBuild {
         boolean cmake = new File(jni, "CMakeLists.txt").isFile();
         for (Abi abi : abis(tools, options.abis)) {
             log.log("-- " + abi.name);
-            if (cmake) cmake(tools, abi, jni, into, new File(work, abi.name), options, log, cancel);
+            File abi_work = new File(work, abi.name);
+            if (cmake) cmake(tools, abi, jni, into, abi_work, options, log, cancel);
             else if (options.libraries.isEmpty()) {
-                clang(tools, abi, jni, into, options.name == null ? "app" : options.name, sources(jni),
+                clang(tools, abi, jni, into, abi_work, options.name == null ? "app" : options.name, sources(jni),
                         options, log, cancel);
             } else {
                 for (Map.Entry<String, List<String>> library : options.libraries.entrySet()) {
@@ -193,7 +194,8 @@ public final class NativeBuild {
                                     + ", which is not in " + jni.getName() + "/");
                     }
                     if (own.isEmpty()) throw new BuildException("config.json: no C/C++ for " + library.getKey());
-                    clang(tools, abi, jni, into, library.getKey(), own, options, log, cancel);
+                    clang(tools, abi, jni, into, new File(abi_work, library.getKey()), library.getKey(), own,
+                            options, log, cancel);
                 }
             }
         }
@@ -234,10 +236,10 @@ public final class NativeBuild {
         return out;
     }
 
-    private static void clang(Toolchain tools, Abi abi, File jni, File into, String name,
+    private static void clang(Toolchain tools, Abi abi, File jni, File into, File work, String name,
                               List<File> sources, Options options, Logger log, CancelToken cancel)
             throws Exception {
-        File objects = new File(into.getParentFile(), "objects");
+        File objects = new File(work, "objects");
         Files2.delete_recursively(objects);
         Files2.mkdirs(objects);
         File lib = new File(into, abi.name + "/lib" + name + ".so");
