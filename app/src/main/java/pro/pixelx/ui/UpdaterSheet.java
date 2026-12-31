@@ -361,7 +361,7 @@ public final class UpdaterSheet {
                 File dir = new File(app.getCacheDir(), "updates");
                 //noinspection ResultOfMethodCallIgnored
                 dir.mkdirs();
-                outFile = new File(dir, def.asset);
+                outFile = new File(dir, remote.asset);
                 if (outFile.exists()) //noinspection ResultOfMethodCallIgnored
                     outFile.delete();
 
