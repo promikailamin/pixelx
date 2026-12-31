@@ -32,13 +32,15 @@ public class CodeView extends View {
     private final ScaleGestureDetector zoom;
     private final ArrayDeque<Object[]> undo = new ArrayDeque<>();
     private final ArrayDeque<Object[]> redo = new ArrayDeque<>();
-    private final float dp;
+    private final float dp, touchSlop;
     private final ConnectorEngine connector;
     private final IdentEngine ident = new IdentEngine();
     private final ProjectIndex index = new ProjectIndex();
     private java.util.List<ProjectIndex.Sym> items = new ArrayList<>();
     private String hint, workDir, file;
     private final android.graphics.RectF popup = new android.graphics.RectF();
+    private float popupScroll, popupDownY, popupLastY, popupRowH;
+    private boolean popupDragging;
     /** The guessed line: its whole text as it would be, and the line it belongs to. */
     private String ghostLine;
     private String ghostMore = "";  // further lines of the guess, each starting with '\n'
@@ -64,6 +66,7 @@ public class CodeView extends View {
         super(ctx);
         connector = new ConnectorEngine(ctx.getSharedPreferences("connector", Context.MODE_PRIVATE));
         dp = getResources().getDisplayMetrics().density;
+        touchSlop = ViewConfiguration.get(ctx).getScaledTouchSlop();
         p.setTypeface(Typeface.MONOSPACE);
         settings = new Settings(ctx);
         setSize(settings.textSize() * dp);
@@ -80,8 +83,7 @@ public class CodeView extends View {
                 scroller.fling((int) sx, (int) sy, (int) -vx, (int) -vy, 0, (int) maxX(), 0, (int) maxY());
                 postInvalidateOnAnimation(); return true;
             }
-            @Override public boolean onSingleTapUp(MotionEvent e) { tap(e.getX(), e.getY()); return true; }
-            @Override public void onLongPress(MotionEvent e) {
+            @Override public boolean onSingleTapUp(MotionEvent e) { tap(e.getX(), e.getY()); return true; }\n            @Override public void onLongPress(MotionEvent e) {
                 requestFocus();
                 buzz(HapticFeedbackConstants.LONG_PRESS);
                 closeMenu();
@@ -248,9 +250,7 @@ public class CodeView extends View {
         invalidate();
     }
 
-    public int line() { return row; }
-
-    /** True while the cursor's line is being written and is not finished yet. */
+    public int line() { return row; }\n\n    /** True while the cursor's line is being written and is not finished yet. */
     public boolean typing() {
         String s = lines.get(row).trim();
         return typed && !s.isEmpty() && !s.endsWith(";") && !s.endsWith("{") && !s.endsWith("}");
@@ -282,7 +282,7 @@ public class CodeView extends View {
             pinching = true;
             scroller.forceFinished(true);
             removeCallbacks(hold);
-            dragging = picking = onPopup = onGhost = false;
+            dragging = picking = onPopup = popupDragging = onGhost = false;
             MotionEvent cancel = MotionEvent.obtain(e);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             gestures.onTouchEvent(cancel);
@@ -293,7 +293,14 @@ public class CodeView extends View {
             invalidate();
             return true;
         }
-        if (action == MotionEvent.ACTION_DOWN) onPopup = !items.isEmpty() && popup.contains(e.getX(), e.getY());
+        if (action == MotionEvent.ACTION_DOWN) {
+            onPopup = !items.isEmpty() && popup.contains(e.getX(), e.getY());
+            if (onPopup) {
+                scroller.forceFinished(true);
+                popupDragging = false;
+                popupDownY = popupLastY = e.getY();
+            }
+        }
         if (action == MotionEvent.ACTION_DOWN) onGhost = !onPopup && ghost() != null && ghostArea.contains(e.getX(), e.getY());
         if (onGhost) {
             String added = ghost();
@@ -304,10 +311,30 @@ public class CodeView extends View {
             return true;
         }
         if (onPopup) {
-            int i = (int) ((e.getY() - popup.top) / lh());
-            if (action == MotionEvent.ACTION_UP && popup.contains(e.getX(), e.getY()) && i < items.size()) {
-                buzz(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
-                accept(items.get(i));
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dy = e.getY() - popupLastY;
+                popupLastY = e.getY();
+                if (!popupDragging && Math.abs(e.getY() - popupDownY) > touchSlop) {
+                    popupDragging = true;
+                }
+                if (popupDragging && popupRowH > 0) {
+                    float maxScroll = Math.max(0, items.size() * popupRowH - popup.height());
+                    popupScroll = Math.max(0, Math.min(maxScroll, popupScroll - dy));
+                    invalidate();
+                }
+            } else if (action == MotionEvent.ACTION_UP) {
+                if (!popupDragging && popup.contains(e.getX(), e.getY()) && popupRowH > 0) {
+                    int i = (int) ((e.getY() - popup.top + popupScroll) / popupRowH);
+                    if (i >= 0 && i < items.size()) {
+                        buzz(HapticFeedbackConstants.KEYBOARD_TAP);
+                        accept(items.get(i));
+                    }
+                }
+                onPopup = false;
+                popupDragging = false;
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                onPopup = false;
+                popupDragging = false;
             }
             return true;
         }
@@ -392,6 +419,7 @@ public class CodeView extends View {
 
     private void notifyChanged() {
         items.clear();
+        popupScroll = 0;
         hint = null;
         findPair();
         // A guess stays while what is typed still agrees with it; otherwise a new one is made
@@ -536,6 +564,7 @@ public class CodeView extends View {
         setSize(settings.textSize() * dp);
         ghostLine = null;
         items.clear();
+        popupScroll = 0;
         hint = null;
         clamp();
         invalidate();
@@ -651,6 +680,7 @@ public class CodeView extends View {
 
     private void suggest() {
         items.clear();
+        popupScroll = 0;
         hint = null;
         if (lang == Highlighter.JAVA && !hasSel() && !ConnectorEngine.at(lines, row, col, lang).inText()) {
             String head = lines.get(row).substring(0, col);
@@ -729,23 +759,94 @@ public class CodeView extends View {
             p.setColor(Theme.GHOST);
             g.drawText(items.get(0).name.substring(prefix().length()), cx + 3 * dp, y + base, p);
         }
-        float wide = 0;
-        for (ProjectIndex.Sym s : items) wide = Math.max(wide, p.measureText(s.kind + "  " + s.detail));
         if (!items.isEmpty()) {
-            float w = Math.min(getWidth() - gw, wide + 16 * dp), h = items.size() * lh;
-            float left = Math.max(gw, Math.min(cx, getWidth() - w)), top = y + lh + 18 * dp;
-            if (top + h > getHeight()) top = Math.max(0, y - h - (hint == null ? 0 : lh));
+            float marginX = 8 * dp;
+            float padX = 14 * dp;
+            float rowH = Math.max(lh * 1.45f, 44 * dp);
+            popupRowH = rowH;
+            float rowBase = (rowH - p.ascent() - p.descent()) / 2;
+            float totalH = items.size() * rowH;
+            float maxPopupH = Math.max(rowH * 1.5f, rowH * 3.8f);
+            float availBelow = getHeight() - (y + lh + 8 * dp);
+            float availAbove = y - (hint == null ? 0 : lh) - 8 * dp;
+            boolean below = availBelow >= Math.min(totalH, rowH * 2.5f) || availBelow >= availAbove;
+            float maxH = Math.min(maxPopupH, Math.max(rowH, below ? availBelow : availAbove));
+            float h = Math.min(totalH, maxH);
+            float w = Math.max(0, getWidth() - gw - marginX * 2);
+            float left = gw + marginX;
+            float top = below ? y + lh + 6 * dp : Math.max(0, y - h - (hint == null ? 0 : lh) - 6 * dp);
             popup.set(left, top, left + w, top + h);
-            p.setColor(Theme.BAR);
-            g.drawRect(popup, p);
+            float maxScroll = Math.max(0, totalH - h);
+            popupScroll = Math.max(0, Math.min(popupScroll, maxScroll));
+
+            float radius = 2 * dp;
+            p.setColor(0xE0262626);
+            g.drawRoundRect(popup, radius, radius, p);
+
+            String pref = prefix();
+            int firstRow = Math.max(0, (int) (popupScroll / rowH));
+            int lastRow = Math.min(items.size() - 1, (int) ((popupScroll + h) / rowH));
+
             g.save();
             g.clipRect(popup);
-            for (int i = 0; i < items.size(); i++) {
+            for (int i = firstRow; i <= lastRow; i++) {
                 ProjectIndex.Sym s = items.get(i);
-                p.setColor(s.kind == 'c' ? Theme.TYPE : s.kind == 'm' ? Theme.FUNC : Theme.ATTR);
-                g.drawText(s.kind + "  " + s.detail, left + 8 * dp, top + i * lh + base, p);
+                float ry = top + i * rowH - popupScroll;
+                if (i > 0) {
+                    p.setColor(0xFF424242);
+                    p.setStrokeWidth(Math.max(1f, 0.75f * dp));
+                    g.drawLine(left, ry, left + w, ry, p);
+                }
+                String text = s.detail != null && !s.detail.isEmpty() ? s.detail : s.name;
+                float textX = left + padX;
+                float textY = ry + rowBase;
+                int hlStart = -1;
+                if (!pref.isEmpty()) {
+                    if (text.startsWith(pref)) {
+                        hlStart = 0;
+                    } else {
+                        int nameAt = text.indexOf(s.name);
+                        if (nameAt >= 0 && s.name.startsWith(pref)) {
+                            hlStart = nameAt;
+                        } else {
+                            hlStart = text.indexOf(pref);
+                        }
+                    }
+                }
+                if (hlStart >= 0) {
+                    int hlEnd = Math.min(text.length(), hlStart + pref.length());
+                    if (hlStart > 0) {
+                        p.setColor(0xFFD0D0D0);
+                        g.drawText(text, 0, hlStart, textX, textY, p);
+                        textX += p.measureText(text, 0, hlStart);
+                    }
+                    p.setColor(Theme.STATUS);
+                    g.drawText(text, hlStart, hlEnd, textX, textY, p);
+                    textX += p.measureText(text, hlStart, hlEnd);
+                    if (hlEnd < text.length()) {
+                        p.setColor(0xFFD0D0D0);
+                        g.drawText(text, hlEnd, text.length(), textX, textY, p);
+                    }
+                } else {
+                    p.setColor(0xFFD0D0D0);
+                    g.drawText(text, textX, textY, p);
+                }
+            }
+            if (maxScroll > 0) {
+                float thumbH = Math.max(20 * dp, h * (h / totalH));
+                float thumbY = top + (h - thumbH) * (popupScroll / maxScroll);
+                p.setColor(0x66FFFFFF);
+                float barW = 3 * dp;
+                g.drawRoundRect(left + w - barW - 2 * dp, thumbY + 2 * dp,
+                        left + w - 2 * dp, thumbY + thumbH - 2 * dp, barW / 2, barW / 2, p);
             }
             g.restore();
+
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp);
+            p.setColor(0xFF4A4A4A);
+            g.drawRoundRect(popup, radius, radius, p);
+            p.setStyle(Paint.Style.FILL);
         }
         if (hint != null) {
             float w = p.measureText(hint) + 16 * dp, left = Math.max(gw, Math.min(cx, getWidth() - w)), top = Math.max(0, y - lh);

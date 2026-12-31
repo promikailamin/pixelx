@@ -132,7 +132,7 @@ final class ProjectIndex {
     private static final Pattern IMPORT = Pattern.compile("^\\s*import\\s+(?:static\\s+)?([\\w.]+?)(\\.\\*)?\\s*;");
     private static final Pattern IMPORTING = Pattern.compile("^\\s*import\\s+(?:static\\s+)?((?:\\w+\\.)*)(\\w*)$");
     private static final Pattern WORD = Pattern.compile("[A-Za-z_]\\w*$");
-    private static final int LIMIT = 6;
+    private static final int LIMIT = 50;
 
     /** What the current file and project know, for resolving names. */
     private final class Context {
@@ -278,8 +278,6 @@ final class ProjectIndex {
         }
     }
 
-    /** Read again after a moment, so a layout or string added elsewhere shows up. */
-    /** For PixelX AI: one line per layout the code uses, "// layout name: Type id=x, ...". */
     /** The class of android.jar or a library that a simple name most likely means, or null. */
     String importFor(String name) {
         AndroidIndex android = AndroidIndex.get();
@@ -363,7 +361,7 @@ final class ProjectIndex {
             for (String type : all.keySet())
                 if (type.startsWith(prefix) && !type.equals(prefix))
                     found.add(new Sym('c', type, type, "R", "R." + type, "res", true));
-            return found;                                   // few types: show them all
+            return found;
         }
         TreeSet<String> names = all.get(parts.get(1));
         if (names == null) return found;
@@ -416,13 +414,13 @@ final class ProjectIndex {
                     for (String n : android.below(full + ".", prefix, LIMIT, androidx))
                         if (seen.add(n)) found.add(new Sym('c', n, n, type, n, "android", true));
             }
-            if (found.size() > LIMIT) found.sort(Comparator.comparingInt(s -> s.name.length()));
+            if (found.size() > 1) found.sort(Comparator.comparingInt(s -> s.name.length()));
         } else {
             for (Sym s : c.all)
                 if (matches.test(s.name) && (s.file.isEmpty() || s.kind == 'c') && seen.add(s.name)) found.add(s);
             if (Character.isUpperCase(prefix.charAt(0))) {
                 if (android != null && prefix.length() >= 2)
-                    for (String full : android.classesStarting(prefix, 40, androidx)) {
+                    for (String full : android.classesStarting(prefix, LIMIT, androidx)) {
                         String n = full.substring(full.lastIndexOf('.') + 1);
                         // an exact name stays listed, so tapping it can add the import
                         if (seen.add(n)) {
