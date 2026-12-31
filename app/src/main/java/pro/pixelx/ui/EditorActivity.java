@@ -198,7 +198,7 @@ public final class EditorActivity extends Activity {
                     showTabs();
                 }
                 showPosition();
-                showMessage();
+                if (created == tab) showProblems();
                 // wait for a pause in typing
                 main.removeCallbacks(check);
                 main.postDelayed(check, settings.checkDelay());
@@ -241,9 +241,6 @@ public final class EditorActivity extends Activity {
                 if (!on.view.getText().equals(text)) return;       // already out of date
                 on.checked = text;
                 on.problems = found;
-                SparseBooleanArray marks = new SparseBooleanArray();
-                for (Problem p : found) marks.put(p.line - 1, p.error || marks.get(p.line - 1));
-                on.view.setMarks(marks);
                 if (on == tab) showProblems();
             });
         });
@@ -257,8 +254,25 @@ public final class EditorActivity extends Activity {
                 + (warnings > 0 ? warnings + " ⚠" : "");
     }
 
+    /**
+     * The problems worth showing now. A line that is still being typed is not wrong yet, and it
+     * makes the compiler report syntax errors around it.
+     */
+    private static List<Problem> shown(Tab on) {
+        if (!on.view.typing()) return on.problems;
+        List<Problem> out = new ArrayList<>();
+        for (Problem p : on.problems) {
+            if (p.line - 1 == on.view.line() || p.error && p.message.startsWith("Syntax error")) continue;
+            out.add(p);
+        }
+        return out;
+    }
+
     private void showProblems() {
-        List<Problem> list = tab.problems;
+        List<Problem> list = shown(tab);
+        SparseBooleanArray marks = new SparseBooleanArray();
+        for (Problem p : list) marks.put(p.line - 1, p.error || marks.get(p.line - 1));
+        tab.view.setMarks(marks);
         problems.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
         problems.setText(count(list));
         boolean error = false;
@@ -271,7 +285,7 @@ public final class EditorActivity extends Activity {
     private void showMessage() {
         StringBuilder out = new StringBuilder();
         boolean error = false;
-        for (Problem p : tab.problems) {
+        for (Problem p : shown(tab)) {
             if (p.line - 1 != tab.view.line()) continue;
             out.append(out.length() > 0 ? "\n" : "").append(p.message);
             error |= p.error;

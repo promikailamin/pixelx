@@ -101,7 +101,13 @@ public final class ProjectCheck {
         if (gen != null) c.source_dirs.add(gen);
         c.generated = gen != null;
 
-        c.classpath.add(Builder.android_jar(context, line -> Log.i("PixelX", line)));
+        // The same compile classpath and language level as the build, or the editor reports errors
+        // the build does not have: lambdas need the stubs, which android.jar leaves out.
+        if (config != null) c.java_version = config.string("javaVersion", c.java_version);
+        String own_jar = config == null ? null : config.string("androidJar", null);
+        c.classpath.add(own_jar != null ? ProjectConfig.resolve(project, own_jar)
+                : Builder.android_jar(context, line -> Log.i("PixelX", line)));
+        c.classpath.add(Builder.lambda_stubs(context));
         List<File> libraries = Builder.dependency_jars(context, project);
         c.classpath.addAll(libraries);
         boolean androidx = config != null && (Boolean.TRUE.equals(config.flag("androidx"))

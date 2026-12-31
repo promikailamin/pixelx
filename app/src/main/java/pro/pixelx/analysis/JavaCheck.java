@@ -28,7 +28,7 @@ final class JavaCheck {
         Files.write(copy.toPath(), text.getBytes(StandardCharsets.UTF_8));
 
         List<String> args = new ArrayList<>();
-        args.add("-1.8");
+        args.add("-" + context.java_version);
         args.add("-proceedOnError");
         args.add("-encoding");
         args.add("UTF-8");
