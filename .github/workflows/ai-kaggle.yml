@@ -1,0 +1,90 @@
+name: Train on Kaggle GPU
+
+# Needs one repository secret: KAGGLE_API_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: train = new run; fetch = only publish what the last run made
+        type: choice
+        options: [train, fetch]
+        default: train
+      stage:
+        description: base = the large model; context = project facts; repair = fixing red lines
+        type: choice
+        options: [base, context, repair]
+        default: base
+      hours:
+        description: GPU hours of this run
+        default: "4.5"
+
+permissions:
+  contents: write
+  actions: write            # stops the CPU training, which writes the same release
+
+concurrency:
+  group: kaggle
+  cancel-in-progress: false
+
+jobs:
+  kaggle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    defaults:
+      run:
+        working-directory: plugins/ai
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up the Kaggle tool
+        run: |
+          if [ -z "$KAGGLE_API_TOKEN" ]; then
+            echo "::error::Add the secret KAGGLE_API_TOKEN to this repository first."; exit 1
+          fi
+          pip install -q --upgrade kaggle
+          # The token says whose account it is.
+          NAME=$(python -c 'from kaggle.api.kaggle_api_extended import KaggleApi; a = KaggleApi(); a.authenticate(); print(a.config_values["username"])' | tail -1)
+          echo "KERNEL=${NAME,,}/pixelx-ai-train" >> "$GITHUB_ENV"
+
+      - name: Start the GPU run
+        if: inputs.action == 'train'
+        run: |
+          sed -i 's/^STAGE = "base"/STAGE = "${{ inputs.stage }}"/; s/^HOURS = "4.5"/HOURS = "${{ inputs.hours }}"/' kaggle/kernel.py
+          cat > kaggle/kernel-metadata.json <<JSON
+          {"id": "$KERNEL", "title": "pixelx-ai-train", "code_file": "kernel.py", "language": "python",
+           "kernel_type": "script", "is_private": true, "enable_gpu": true, "enable_internet": true,
+           "machine_shape": "NvidiaTeslaT4", "dataset_sources": [], "competition_sources": [],
+           "kernel_sources": [], "model_sources": []}
+          JSON
+          kaggle kernels push -p kaggle -t 19000 2>&1 | tee push.txt
+          if grep -qiE 'error|denied|unauthorized|forbidden|maximum' push.txt; then exit 1; fi
+          # The CPU chain uploads to the same release and would overwrite the GPU's checkpoint.
+          for id in $(gh run list --workflow ai-train.yml --limit 20 --json databaseId,status \
+                      -q '.[] | select(.status != "completed") | .databaseId'); do
+            gh run cancel "$id" || true
+          done
+          sleep 90
+
+      - name: Wait for it
+        run: |
+          while true; do
+            STATUS=$(kaggle kernels status "$KERNEL" 2>&1) || true
+            echo "$(date -u +%H:%M) $STATUS"
+            case "${STATUS,,}" in
+              *complete*) break ;;
+              *error*has\ status* | *has\ status*error* | *cancel*) echo "::error::The Kaggle run failed."; break ;;
+            esac
+            sleep 300
+          done
+
+      - name: Publish the model
+        run: |
+          kaggle kernels output "$KERNEL" -p out
+          test -f out/checkpoint.pt
+          TAG=model          # one model: every stage upgrades it
+          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "PixelX AI model ($TAG)" --notes "The PixelX AI model." --latest=false
+          gh release upload "$TAG" --repo "${{ github.repository }}" out/pixelx-ai.bin out/checkpoint.pt out/report.json --clobber
+          { echo '```json'; cat out/report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
