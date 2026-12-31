@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.jks
+*.tar.xz
+# unpacked from prebuilt/
+app/src/main/jniLibs/
+app/src/main/assets/

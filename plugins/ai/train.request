@@ -1,0 +1,6 @@
+# Edit and push this file to start a training run.
+# 2026-12-30: restarted after the hardware check ran out of time.
+hours=5.0
+size=large
+resume=true
+chain=true

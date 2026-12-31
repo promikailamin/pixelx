@@ -1,0 +1,43 @@
+apply plugin: "com.android.application"
+
+android {
+    namespace = "pro.pixelx.ndk"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "pro.pixelx.ndk"
+        minSdk = 28                 // the toolchain is built against Android 9
+        targetSdk = 34
+        versionCode = 3
+        versionName = "r30-3"
+    }
+
+    packaging {
+        // Android must extract the tools to nativeLibraryDir, where PixelX can run them.
+        jniLibs.useLegacyPackaging = true
+        jniLibs.keepDebugSymbols += "**/*.so"       // already stripped
+    }
+
+    // Must be PixelX's own key: PixelX refuses a plugin signed with any other.
+    def keystore = System.getenv("PIXELX_KEYSTORE")
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+                keyAlias = "pixelx"
+                keyPassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+}

@@ -1,0 +1,43 @@
+apply plugin: "com.android.application"
+
+// "PixelX AI": the line completion model and its runner. PixelX loads it from this installed APK.
+// The model is not in git: CI puts it into src/main/assets from the release.
+android {
+    externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
+    // PixelX loads the library from this app's folder, so it has to be unpacked at install.
+    packagingOptions { jniLibs { useLegacyPackaging = true } }
+    namespace = "pro.pixelx.ai"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "pro.pixelx.ai"
+        minSdk = 26
+        ndk { abiFilters "arm64-v8a" }
+        targetSdk = 34
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1") as int
+        versionName = "1." + versionCode
+    }
+
+    def keystore = System.getenv("PIXELX_KEYSTORE")
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+                keyAlias = "pixelx"
+                keyPassword = System.getenv("PIXELX_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false // PixelX finds Engine by name
+            signingConfig = keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+}

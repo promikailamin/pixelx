@@ -1,0 +1,11 @@
+# repository  licence
+aosp-mirror/platform_frameworks_base Apache-2.0
+androidx/androidx Apache-2.0
+material-components/material-components-android Apache-2.0
+google/ExoPlayer Apache-2.0
+bumptech/glide BSD/MIT/Apache-2.0
+airbnb/lottie-android Apache-2.0
+PhilJay/MPAndroidChart Apache-2.0
+aosp-mirror/platform_packages_apps_settings Apache-2.0
+facebook/fresco MIT
+greenrobot/EventBus Apache-2.0

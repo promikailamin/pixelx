@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- No code and no screen: PixelX reads this app's files and runs its tools. -->
+    <application
+        android:allowBackup="false"
+        android:hasCode="false"
+        android:label="PixelX NDK">
+
+        <!-- The plugin contract. Raise it only when PixelX must change to use a new layout. -->
+        <meta-data
+            android:name="pro.pixelx.ndk.api"
+            android:value="1" />
+    </application>
+</manifest>
