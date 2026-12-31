@@ -35,6 +35,7 @@ jobs:
       - name: Compare with PyTorch
         run: |
           pip install -q numpy torch
+          gh release download pixelx_model --repo "${{ github.repository }}" -p checkpoint.pt ||
           gh release download model --repo "${{ github.repository }}" -p checkpoint.pt ||
           gh release download model-repair --repo "${{ github.repository }}" -p checkpoint.pt ||
           gh release download model-context --repo "${{ github.repository }}" -p checkpoint.pt
@@ -74,7 +75,8 @@ jobs:
       - name: Fetch the trained model
         id: model
         run: |
-          if gh release download model --repo "${{ github.repository }}" -p pixelx-ai.bin -D plugin/src/main/assets ||
+          if gh release download pixelx_model --repo "${{ github.repository }}" -p pixelx-ai.bin -D plugin/src/main/assets ||
+             gh release download model --repo "${{ github.repository }}" -p pixelx-ai.bin -D plugin/src/main/assets ||
              gh release download model-repair --repo "${{ github.repository }}" -p pixelx-ai.bin -D plugin/src/main/assets ||
              gh release download model-context --repo "${{ github.repository }}" -p pixelx-ai.bin -D plugin/src/main/assets; then
             echo "found=true" >> "$GITHUB_OUTPUT"
