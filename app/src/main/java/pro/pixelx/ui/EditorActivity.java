@@ -40,6 +40,7 @@ import java.util.regex.Pattern;
 import java.util.function.Consumer;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.analysis.Analyzer;
+import pro.pixelx.analysis.FixSummary;
 import pro.pixelx.analysis.Problem;
 import pro.pixelx.analysis.QuickFix;
 import pro.pixelx.R;
@@ -368,7 +369,7 @@ public final class EditorActivity extends Activity {
                     }
                 }
                 String result = good;
-                main.post(() -> offer(on, at, broken, text, result));
+                main.post(() -> offer(on, at, broken, text, result, errorOf(before, at)));
             });
         };
         Ui.toast(this, "Looking for a fix ...");
@@ -411,7 +412,7 @@ public final class EditorActivity extends Activity {
         return is < was;
     }
 
-    private void offer(Tab on, int at, String broken, String text, String line) {
+    private void offer(Tab on, int at, String broken, String text, String line, String error) {
         if (isFinishing() || on != tab || !on.view.getText().equals(text)) return;
         if (line == null) {
             Ui.toast(this, "No fix found that passes the check");
@@ -419,7 +420,22 @@ public final class EditorActivity extends Activity {
         }
         Dialog[] d = new Dialog[1];
         LinearLayout box = (LinearLayout) ui.inflate(R.layout.sheet_menu);
-        menuItem(box, d, "Replace with:  " + line.trim(), () -> on.view.replaceLine(at, line));
+        // What the fix does, in words; the code itself is seen once it is applied.
+        StringBuilder summary = new StringBuilder();
+        if (!error.isEmpty()) summary.append("Problem: ").append(FixSummary.problem(error)).append("\n\n");
+        for (String change : FixSummary.of(broken, line)) summary.append("\u2022 ").append(change).append('\n');
+        List<String> about = FixSummary.explain(broken, line);
+        if (!about.isEmpty()) summary.append("\nAbout the new code:\n");
+        for (String sentence : about) summary.append("\u2022 ").append(sentence).append('\n');
+        summary.append("\nPixelX checked it: the line has no error after this change.");
+        TextView what = new TextView(this);
+        what.setText(summary);
+        what.setTextColor(ui.color(R.color.text));
+        what.setTextSize(15);
+        int side = Math.round(20 * getResources().getDisplayMetrics().density);
+        what.setPadding(side, side / 2, side, side / 2);
+        box.addView(what);
+        menuItem(box, d, "Apply fix", () -> on.view.replaceLine(at, line));
         d[0] = ui.sheet("Fix line " + (at + 1), scrolled(box));
     }
 

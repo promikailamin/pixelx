@@ -20,6 +20,123 @@ public final class QuickFix {
     private static final Pattern ARGUMENTS = Pattern.compile("^The method (\\w+)\\((.*?)\\).*not applicable for the arguments \\((.*)\\)");
     private static final Pattern VALUE = Pattern.compile("^(.*?[^=!<>]=\\s*|\\s*return\\s+)(.+?)(;\\s*)$");
 
+    /**
+     * Mistakes people are known to make, often from habits of other languages: what to look for
+     * and what to write instead. A line made this way is offered only if the checker accepts it.
+     */
+    private static final String[][] KNOWN = {
+            {"\\bstring\\b", "String"},
+            {"\\bInt\\b", "int"},
+            {"\\b(?:integer|INT)\\b", "int"},
+            {"\\bbool\\b", "boolean"},
+            {"\\bVoid\\b(?= \\w+\\s*\\()", "void"},
+            {"\\b(?:Char)\\b", "char"},
+            {"\\bstr\\b(?= \\w+\\s*[=;])", "String"},
+            {"\\bboolen\\b", "boolean"},
+            {"\\b(?:True|TRUE)\\b", "true"},
+            {"\\b(?:False|FALSE)\\b", "false"},
+            {"\\b(?:Null|NULL|nil|None)\\b", "null"},
+            {"\\bThis\\b", "this"},
+            {"\\b(?:New)\\b(?= [A-Z])", "new"},
+            {"\\b(?:Return)\\b", "return"},
+            {"\\belseif\\b", "else if"},
+            {"\\belif\\b", "else if"},
+            {"=<", "<="},
+            {"=>", ">="},
+            {"=!(?=\\s)", "!="},
+            {"!==", "!="},
+            {"===", "=="},
+            {"<>", "!="},
+            {"\\band\\b", "&&"},
+            {"\\bor\\b", "||"},
+            {"\\bnot\\s+(?=\\w)", "!"},
+            {":=", "="},
+            {"(?<![=!<>+\\-*/&|^])=(?![=])(?=[^;{]*\\)\\s*\\{?\\s*$)", "=="},
+            {"[\\u201c\\u201d]", "\""},
+            {"[\\u2018\\u2019]", "'"},
+            {"'([^'\\\\]{2,})'", "\"$1\""},
+            {",\\s*$", ";"},
+            {":\\s*$", ";"},
+            {";;\\s*$", ";"},
+            {"\\bfun (\\w+)\\(", "void $1("},
+            {"\\b(?:val|var|let|const) (?=\\w+\\s*=)", "int "},
+            {"\\b(?:val|var|let|const) (?=\\w+\\s*=\\s*\")", "String "},
+            {"\\bSystem\\.print(?:ln)?\\(", "System.out.println("},
+            {"(?<![\\w.])(?:print|println|printf|echo)\\(", "System.out.println("},
+            {"\\bconsole\\.log\\(", "System.out.println("},
+            {"\\bLog\\.(?:debug|log)\\(", "Log.d("},
+            {"\\bLog\\.error\\(", "Log.e("},
+            {"\\bLog\\.info\\(", "Log.i("},
+            {"\\bLog\\.warn(?:ing)?\\(", "Log.w("},
+            {"\\bToast\\.(?:make|create|show)\\(", "Toast.makeText("},
+            {"\\bToast\\.LONG\\b", "Toast.LENGTH_LONG"},
+            {"\\bToast\\.SHORT\\b", "Toast.LENGTH_SHORT"},
+            {"\\.setVisible\\(true\\)", ".setVisibility(View.VISIBLE)"},
+            {"\\.setVisible\\(false\\)", ".setVisibility(View.GONE)"},
+            {"\\.hide\\(\\)", ".setVisibility(View.GONE)"},
+            {"\\.setOnClick\\(", ".setOnClickListener("},
+            {"\\.onClick\\((?=\\w+\\s*->)", ".setOnClickListener("},
+            {"\\.setEnable\\(", ".setEnabled("},
+            {"\\.setCheck\\(", ".setChecked("},
+            {"\\.setImage\\(", ".setImageResource("},
+            {"\\.setImage\\(", ".setImageBitmap("},
+            {"\\.setColor\\(", ".setTextColor("},
+            {"\\.setColor\\(", ".setBackgroundColor("},
+            {"\\.setBackground\\((?=Color|0x)", ".setBackgroundColor("},
+            {"\\.getString\\(\\)", ".getText().toString()"},
+            {"\\.getValue\\(\\)", ".getText().toString()"},
+            {"\\.value\\(\\)", ".getText().toString()"},
+            {"\\.startIntent\\(", ".startActivity("},
+            {"\\bstartIntent\\(", "startActivity("},
+            {"\\.equalTo\\(", ".equals("},
+            {"\\.isEqual\\(", ".equals("},
+            {"\\.toStr\\(\\)", ".toString()"},
+            {"\\.tostring\\(\\)", ".toString()"},
+            {"\\.toInt\\(\\)", ".intValue()"},
+            {"\\.push\\(", ".add("},
+            {"\\.append\\((?=[^)]*\\)\\s*;\\s*$)", ".add("},
+            {"\\.add\\((?=[^,()]+,)", ".put("},
+            {"\\.put\\((?=[^,()]+\\))", ".add("},
+            {"\\.length\\b(?!\\()", ".length()"},
+            {"\\.length\\(\\)", ".length"},
+            {"\\.length\\(\\)", ".size()"},
+            {"\\.size\\(\\)", ".length()"},
+            {"\\.size\\(\\)", ".length"},
+            {"\\.size\\b(?!\\()", ".size()"},
+            {"\\.count\\(\\)", ".size()"},
+            {"\\.len(?:gth)?\\(\\)", ".size()"},
+            {"\\[([^\\]]+)\\](?=\\s*[;).])", ".get($1)"},
+            {"\\.get\\(([^()]+)\\)", "[$1]"},
+            {"\\b(\\w+)\\.equals\\(null\\)", "$1 == null"},
+            {"(\\b\\w+)\\s*==\\s*(\"[^\"]*\")", "$2.equals($1)"},
+            {"(\\b\\w+)\\s*!=\\s*(\"[^\"]*\")", "!$2.equals($1)"},
+            {"\\bInteger\\.parse\\(", "Integer.parseInt("},
+            {"\\b(?:int|Integer)\\.parseInt\\(", "Integer.parseInt("},
+            {"\\bString\\.parseInt\\(", "Integer.parseInt("},
+            {"\\bInteger\\.toInt\\(", "Integer.parseInt("},
+            {"\\bparseInt\\(", "Integer.parseInt("},
+            {"\\bfindViewByID\\(", "findViewById("},
+            {"\\bfindById\\(", "findViewById("},
+            {"\\bgetElementById\\(", "findViewById("},
+            {"\\bsetContentview\\(", "setContentView("},
+            {"\\bR\\.ids?\\.", "R.id."},
+            {"\\bR\\.layouts\\.", "R.layout."},
+            {"\\bR\\.strings\\.", "R.string."},
+            {"\\bextend\\b", "extends"},
+            {"\\bimplement\\b", "implements"},
+            {"\\bforeach\\s*\\(\\s*(\\S+)\\s+(\\w+)\\s+in\\s+", "for ($1 $2 :"},
+    };
+
+    private static List<Pattern> patterns;
+
+    private static synchronized List<Pattern> patterns() {
+        if (patterns == null) {
+            patterns = new ArrayList<>();
+            for (String[] known : KNOWN) patterns.add(Pattern.compile(known[0]));
+        }
+        return patterns;
+    }
+
     private QuickFix() {}
 
     /** The one-letter kind of error that PixelX AI was trained with (pxai/repair.py). */
@@ -64,6 +181,22 @@ public final class QuickFix {
         }
         Matcher arguments = ARGUMENTS.matcher(message);
         if (arguments.find()) arguments(line, arguments.group(1), arguments.group(2), arguments.group(3), out);
+        List<Pattern> known = patterns();
+        for (int i = 0; i < KNOWN.length; i++) {
+            Matcher m = known.get(i).matcher(line);
+            if (m.find()) out.add(m.replaceAll(KNOWN[i][1]));
+        }
+        String bare = line.trim(), indent = line.substring(0, line.indexOf(bare));
+        if (message.startsWith("Unhandled exception") && bare.endsWith(";"))
+            out.add(indent + "try { " + bare + " } catch (Exception e) { e.printStackTrace(); }");
+        if (message.contains("out of range"))
+            out.add(line.replaceAll("\\b(\\d{10,})\\b", "$1L"));
+        // "this" is not always a Context: in a listener or a Fragment something else is needed.
+        if (message.contains("not applicable") || message.contains("is undefined") || message.contains("static context")) {
+            for (String context : new String[]{"v.getContext()", "getApplicationContext()", "requireContext()", "getActivity()"})
+                if (line.matches(".*[(,]\\s*this\\s*[,)].*"))
+                    out.add(line.replaceFirst("(?<=[(,])(\\s*)this(?=\\s*[,)])", "$1" + context));
+        }
         out.remove(line);
         return new ArrayList<>(out);
     }
@@ -110,6 +243,11 @@ public final class QuickFix {
 
     private static String convert(String value, String from, String to) {
         boolean number = from.matches("int|long|float|double|boolean|char|short|byte");
+        if (from.equals("View") || from.equals("Object")) return "(" + to + ") " + value;
+        if (to.equals("boolean") && from.equals("int")) return value + " != 0";
+        if (to.equals("int") && from.equals("boolean")) return value + " ? 1 : 0";
+        if (to.equals("char") && from.equals("String")) return value + ".charAt(0)";
+        if (to.equals("float") && from.equals("double") && value.matches("-?\\d+\\.\\d+")) return value + "f";
         if (to.equals("String")) return number ? "String.valueOf(" + value + ")" : value + ".toString()";
         if (from.equals("String") || from.equals("CharSequence") || from.equals("Editable")) {
             String text = from.equals("String") ? value : value + ".toString()";
