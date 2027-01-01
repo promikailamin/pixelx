@@ -11,6 +11,8 @@ PRESETS = {
     "medium": dict(vocab=4096, dim=256, layers=6, heads=8, ff=640, ctx=256),
     # ~28M parameters, for the multi-language data of data2/. Never chosen by "auto".
     "large": dict(vocab=8192, dim=448, layers=10, heads=7, ff=1216, ctx=384),
+    # ~98.3M parameters (int8 ~98 MB), Android code-only model for Kaggle T4 GPU training.
+    "xlarge": dict(vocab=8192, dim=768, layers=12, heads=12, ff=2304, ctx=512),
 }
 
 
