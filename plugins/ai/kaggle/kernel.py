@@ -1,7 +1,7 @@
-"""Runs on Kaggle's GPU: continues the large model from its last checkpoint.
+"""Runs on Kaggle's GPU: continues the PixelX AI model from its last checkpoint.
 
-Pushed by .github/workflows/kaggle.yml. It holds no password: the repository and its releases are
-public, and the workflow fetches the results from Kaggle and publishes them.
+Pushed by .github/workflows/ai_kaggle.yml. It holds no password: the repository and its releases
+are public, and the workflow fetches the results from Kaggle and publishes them.
 """
 import subprocess
 import urllib.error
@@ -9,7 +9,8 @@ import urllib.request
 
 REPO = "https://github.com/promikailamin/pixelx_ai"
 HOURS = "4.5"
-STAGE = "base"         # the workflow writes "context" here for the second stage
+STAGE = "base"         # the workflow writes "context" or "repair" here for later stages
+SIZE = "xlarge"        # "xlarge" (~98.3M) or "large" (~28M)
 
 
 def run(*command):
@@ -18,8 +19,8 @@ def run(*command):
 
 run("git", "clone", "-q", "--depth", "1", REPO, "/tmp/pixelx_ai")
 resume = []
-# There is one model, in the release "model". The other names are where it was kept before.
-releases = ["model", "model-repair", "model-context", "model-large"]
+# Keep 100M checkpoints separate from the 28M plugin checkpoint so shapes never collide.
+releases = ["model-100m"] if SIZE == "xlarge" else ["model", "model-repair", "model-context", "model-large"]
 for release in releases:
     try:
         urllib.request.urlretrieve(REPO + "/releases/download/" + release + "/checkpoint.pt", "/tmp/checkpoint.pt")
@@ -30,9 +31,9 @@ for release in releases:
         if e.code != 404:       # anything else must not restart the model from nothing
             raise
 if STAGE != "base" and not resume:
-    raise SystemExit("this stage needs the large model's checkpoint")
+    raise SystemExit("this stage needs the model's checkpoint")
 context = ["--context", "/tmp/pixelx_ai/data3"] if STAGE != "base" else []
 if STAGE == "repair":
     context.append("--repair")
 run("python", "-u", "/tmp/pixelx_ai/pxai/train.py", "--data", "/tmp/pixelx_ai/data2", "--out", "/kaggle/working",
-    "--size", "large", "--hours", HOURS, *resume, *context)
+    "--size", SIZE, "--hours", HOURS, *resume, *context)
