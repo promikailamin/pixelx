@@ -76,7 +76,13 @@ final class ProjectIndex {
             parents = up;
             texts = read;
             project = all;
+            summaries.refresh(new File(path));
         }).start();
+    }
+
+    /** What PixelX AI plugins that read much are told: the project's part that matters here. */
+    String summary(List<String> lines, String file, int row) {
+        return summaries.summary(lines, file, row, SUMMARY);
     }
 
     /** The other files' lines, for line completion; built again only when they change. */
@@ -315,6 +321,10 @@ final class ProjectIndex {
             }
         return out;
     }
+
+    /** Characters, some 600 tokens: more makes the first suggestion after a change slow. */
+    private static final int SUMMARY = 2200;
+    private final ContextSummaryEngine summaries = new ContextSummaryEngine();
 
     private Map<String, List<String>> classes;
     private Object classesOf;

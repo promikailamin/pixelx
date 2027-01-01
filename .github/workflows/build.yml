@@ -86,6 +86,12 @@ jobs:
           javac -d "$RUNNER_TEMP/complete" app/src/main/java/pro/pixelx/complete/*.java tools/test/CompletionCheck.java
           java -cp "$RUNNER_TEMP/complete" CompletionCheck app/src/main/java
 
+      - name: Test the project summary for the AI model
+        run: |
+          mkdir -p "$RUNNER_TEMP/summary/classes" "$RUNNER_TEMP/summary/project"
+          javac -d "$RUNNER_TEMP/summary/classes" app/src/main/java/pro/pixelx/editor/ContextSummaryEngine.java tools/test/ContextSummaryCheck.java
+          java -cp "$RUNNER_TEMP/summary/classes" ContextSummaryCheck "$RUNNER_TEMP/summary/project"
+
       - name: Test code formatters
         run: |
           mkdir -p "$RUNNER_TEMP/formatter"

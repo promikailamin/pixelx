@@ -576,8 +576,10 @@ public class CodeView extends View {
 
     public void insert(String t) { type(t); suggest(); }
 
-    /** What PixelX AI is told about this file. */
-    public String aiFacts() { return index.aiFacts(lines, file); }
+    /** What PixelX AI is told about this file, for the code at a line. */
+    public String aiFacts(int at) {
+        return AiPlugin.readsMuch() ? index.summary(lines, file, at) : index.aiFacts(lines, file);
+    }
 
     /** The class a simple name most likely means, or null. */
     public String importFor(String name) { return index.importFor(name); }
@@ -666,7 +668,7 @@ public class CodeView extends View {
         prefix.append(head);
         StringBuilder below = new StringBuilder();
         for (int i = at + 1; i < lines.size() && i <= at + 20; i++) below.append('\n').append(lines.get(i));
-        String facts = index.aiFacts(lines, file);
+        String facts = aiFacts(at);
         AiPlugin.complete(getContext(), facts, prefix.toString(), below.toString(), added -> {
             // typing or moving since then means the answer is for another place
             if (row != at || at >= lines.size() || col != head.length() || hasSel()

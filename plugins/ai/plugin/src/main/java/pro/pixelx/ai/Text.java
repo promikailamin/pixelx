@@ -7,7 +7,7 @@ import java.util.List;
 final class Text {
     /** A "{" this many lines above the cursor counts as just opened: the suggestion may close it. */
     private static final int FRESH = 4;
-    private static final int FACTS = 1200, BEFORE = 3000, STEP = 1000, AFTER = 500;
+    private static final int FACTS = 2400, BEFORE = 3000, STEP = 1000, AFTER = 500;
 
     private Text() {}
 

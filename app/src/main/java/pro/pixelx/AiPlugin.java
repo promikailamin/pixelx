@@ -27,7 +27,8 @@ public final class AiPlugin {
 
     // Written on THREAD only.
     private static volatile Object engine;
-    private static Method complete, fill, cancel, fix, close;    // fill, fix, close: newer plugins only
+    private static Method complete, cancel, fix, close;    // fix, close: newer plugins only
+    private static volatile Method fill;
     private static boolean repairs;      // fix takes the error's kind and the lines below
     private static long loadedAt;
     private static volatile int latest;
@@ -81,6 +82,14 @@ public final class AiPlugin {
                 Log.e("PixelX", "PixelX AI did not close", e);
             }
         }
+    }
+
+    /**
+     * True when the loaded plugin reads the code below the cursor too. Its model was trained on
+     * real projects and can use a wide summary; the older one only knows layouts and classes.
+     */
+    public static boolean readsMuch() {
+        return engine != null && fill != null;
     }
 
     /** True unless the installed plugin is too old to repair lines. */

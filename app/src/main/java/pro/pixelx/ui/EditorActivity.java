@@ -400,7 +400,7 @@ public final class EditorActivity extends Activity {
         };
         Ui.snack(this, "Looking for a fix ...");
         if (settings.ai() && AiPlugin.fixes(this)) {
-            AiPlugin.fix(this, on.view.aiFacts(), prefix.toString(), broken, after.toString(),
+            AiPlugin.fix(this, on.view.aiFacts(at), prefix.toString(), broken, after.toString(),
                     QuickFix.code(errorOf(before, at)), verify);
         } else {
             verify.accept(new String[0]);
