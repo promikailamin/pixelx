@@ -1,10 +1,13 @@
-package pro.pixelx.complete;
+package pro.pixelx.editor;
 
 import android.content.Context;
 
 import java.util.function.Consumer;
 
 import pro.pixelx.AiPlugin;
+import pro.pixelx.complete.AdaptiveTimingEngine;
+import pro.pixelx.complete.ContextTeacher;
+import pro.pixelx.complete.SessionLearner;
 
 /**
  * Dynamic management engine that orchestrates timing, context prioritization, online session

@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import pro.pixelx.Settings;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.complete.LineCompleter;
-import pro.pixelx.complete.SuggestionManager;
 
 /** Custom editor view: two-axis panning, pinch zoom, fixed gutter, no wrapping. */
 public class CodeView extends View {
