@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import pro.pixelx.Settings;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.complete.LineCompleter;
+import pro.pixelx.complete.QuickFixEngine;
 import pro.pixelx.complete.SuggestionEngine;
 
 /** Custom editor view: two-axis panning, pinch zoom, fixed gutter, no wrapping. */
@@ -53,6 +54,9 @@ public class CodeView extends View {
     private String ghostLine;
     private String ghostMore = "";  // further lines of the guess, each starting with '\n'
     private int ghostRow;
+    /** Optional mid-line quick fix (typo, duplicate ';', missing '()', missing ';'). */
+    private QuickFixEngine.Fix pendingFix;
+    private int pendingFixRow = -1;
     private boolean onGhost;
     private final android.graphics.RectF ghostArea = new android.graphics.RectF();
     private final Runnable guess = this::guess;
@@ -356,12 +360,20 @@ public class CodeView extends View {
                 popupDownY = popupLastY = e.getY();
             }
         }
-        if (action == MotionEvent.ACTION_DOWN) onGhost = !onPopup && ghost() != null && ghostArea.contains(e.getX(), e.getY());
+        if (action == MotionEvent.ACTION_DOWN) {
+            onGhost = !onPopup && (ghost() != null || activeFix() != null) && ghostArea.contains(e.getX(), e.getY());
+        }
         if (onGhost) {
             String added = ghost();
-            if (action == MotionEvent.ACTION_UP && added != null && ghostArea.contains(e.getX(), e.getY())) {
-                buzz(HapticFeedbackConstants.KEYBOARD_TAP);
-                acceptGhost(added);
+            QuickFixEngine.Fix fix = activeFix();
+            if (action == MotionEvent.ACTION_UP && ghostArea.contains(e.getX(), e.getY())) {
+                if (added != null) {
+                    buzz(HapticFeedbackConstants.KEYBOARD_TAP);
+                    acceptGhost(added);
+                } else if (fix != null) {
+                    buzz(HapticFeedbackConstants.KEYBOARD_TAP);
+                    applyFix(fix);
+                }
             }
             return true;
         }
@@ -483,14 +495,36 @@ public class CodeView extends View {
         String head = lines.get(row).substring(0, Math.min(col, lines.get(row).length()));
         if (hasSel()) suggestions.cancel();
         else suggestions.moved(above(row), head);     // a request that may still fit keeps running
+        if (pendingFixRow != row || hasSel()) {
+            pendingFix = null;
+            pendingFixRow = -1;
+        }
         if (ghost() == null) {
             if (ghostLine != null) suggestions.dismissed();
             ghostLine = null;
             String prevLine = row > 0 ? lines.get(row - 1) : "";
             postDelayed(guess, suggestions.delay(settings.ghostDelay(), head, prevLine));
         }
+        updateImeSelection();
         if (listener != null) listener.onChanged();
         invalidate();
+    }
+
+    /** Keeps IME selection state in sync so Gboard spacebar cursor scrubbing works. */
+    private void updateImeSelection() {
+        InputMethodManager im = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (im == null || !im.isActive(this)) return;
+        int selStart, selEnd;
+        if (hasSel()) {
+            int[] q = range();
+            selStart = rowColToOffset(q[0], q[1]);
+            selEnd = rowColToOffset(q[2], q[3]);
+        } else {
+            selStart = selEnd = cursorOffset();
+        }
+        int compStart = composing > 0 ? Math.max(0, selEnd - composing) : -1;
+        int compEnd = composing > 0 ? selEnd : -1;
+        im.updateSelection(this, selStart, selEnd, compStart, compEnd);
     }
 
     /** Bracket left of the cursor wins, otherwise the one on its right. */
@@ -622,6 +656,8 @@ public class CodeView extends View {
     public void applySettings() {
         setSize(settings.textSize() * dp);
         ghostLine = null;
+        pendingFix = null;
+        pendingFixRow = -1;
         items.clear();
         popupScroll = 0;
         hint = null;
@@ -633,18 +669,67 @@ public class CodeView extends View {
         if (settings.vibration()) performHapticFeedback(kind);
     }
 
+    private QuickFixEngine.Fix activeFix() {
+        if (pendingFix == null || pendingFixRow != row || row >= lines.size() || hasSel()) return null;
+        String s = lines.get(row);
+        if (pendingFix.startCol < 0 || pendingFix.endCol > s.length()) return null;
+        return pendingFix;
+    }
+
+    private void applyFix(QuickFixEngine.Fix fix) {
+        if (fix == null || row >= lines.size()) return;
+        String s = lines.get(row);
+        int start = Math.max(0, Math.min(s.length(), fix.startCol));
+        int end = Math.max(start, Math.min(s.length(), fix.endCol));
+        save();
+        closeMenu();
+        sel = false;
+        composing = 0;
+        lines.set(row, s.substring(0, start) + fix.replacement + s.substring(end));
+        if (col >= end) {
+            col += fix.replacement.length() - (end - start);
+        } else if (col >= start) {
+            col = start + fix.replacement.length();
+        }
+        col = Math.max(0, Math.min(lines.get(row).length(), col));
+        pendingFix = null;
+        pendingFixRow = -1;
+        ghostLine = null;
+        suggestions.accepted();
+        edited();
+        suggest();
+    }
+
     private void guess() {
         ghostLine = null;
         ghostMore = "";
+        pendingFix = null;
+        pendingFixRow = -1;
         if (!settings.ghost() || lang != Highlighter.JAVA || file == null || !file.endsWith(".java")
-                || hasSel() || !closersOnly(lines.get(row).substring(col))
-                || ConnectorEngine.at(lines, row, col, lang).inText()) return;
-        String head = lines.get(row).substring(0, col);
-        String before = head.trim();
-        // Where the cursor was only placed, there is something to finish only on an unfinished line.
-        if (!typed && (before.isEmpty() || before.endsWith(";") || before.endsWith("{") || before.endsWith("}"))) return;
-        if (before.isEmpty() && outsideClasses()) return;
+                || hasSel() || ConnectorEngine.at(lines, row, col, lang).inText()) return;
+        String line = lines.get(row);
         try {
+            // Mid-line quick fixes (typos, duplicate ';', missing '()', missing ';') work anywhere on the line.
+            QuickFixEngine.Fix fix = QuickFixEngine.findFix(line, col);
+            if (fix != null) {
+                pendingFix = fix;
+                pendingFixRow = row;
+            }
+            if (!closersOnly(line.substring(col))) {
+                invalidate();
+                return;
+            }
+            String head = line.substring(0, col);
+            String before = head.trim();
+            // Where the cursor was only placed, there is something to finish only on an unfinished line.
+            if (!typed && (before.isEmpty() || before.endsWith(";") || before.endsWith("{") || before.endsWith("}"))) {
+                invalidate();
+                return;
+            }
+            if (before.isEmpty() && outsideClasses()) {
+                invalidate();
+                return;
+            }
             String added = new LineCompleter(index.corpus(file), index.resources()).complete(lines, row, head);
             if (added != null) {
                 ghostLine = head + added;
@@ -803,11 +888,12 @@ public class CodeView extends View {
         dirty = true;           // same undo step as the completion that caused it
     }
 
-    /** Ghost text, parameter hint and the suggestion list. */
+    /** Ghost text, mid-line quick fix pill, parameter hint and the suggestion list. */
     private void drawHints(Canvas g, float gw, float lh, float base) {
         popup.setEmpty();
         float cx = gw - sx + xs(lines.get(row))[col], y = row * lh - sy;
         String added = ghost();
+        QuickFixEngine.Fix fix = activeFix();
         ghostArea.setEmpty();
         if (added != null) {
             String rest = lines.get(row).substring(col);
@@ -834,6 +920,27 @@ public class CodeView extends View {
                 }
                 ghostArea.union(gw - sx, y + lh, gw - sx + wide, bottom);
             }
+        } else if (fix != null && items.isEmpty()) {
+            float[] lineXs = xs(lines.get(row));
+            float fx = gw - sx + lineXs[Math.min(fix.startCol, lineXs.length - 1)];
+            float fxEnd = gw - sx + lineXs[Math.min(fix.endCol, lineXs.length - 1)];
+            p.setColor(0x55FFC107);
+            g.drawRect(fx, y + lh - 2.5f * dp, Math.max(fxEnd, fx + 8 * dp), y + lh, p);
+            String label = "Fix: " + fix.label;
+            float w = p.measureText(label) + 16 * dp;
+            float left = Math.max(gw + 4 * dp, Math.min(fx, getWidth() - w - 4 * dp));
+            float top = Math.max(0, y - lh - 2 * dp);
+            if (hint != null) top = y + lh + 4 * dp;
+            ghostArea.set(left, top, left + w, top + lh);
+            p.setColor(0xE8332B14);
+            g.drawRoundRect(ghostArea, 4 * dp, 4 * dp, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp);
+            p.setColor(0xFFFFC107);
+            g.drawRoundRect(ghostArea, 4 * dp, 4 * dp, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFFFFE082);
+            g.drawText(label, left + 8 * dp, top + base, p);
         } else if (settings.ghost() && !items.isEmpty() && col == lines.get(row).length()) {
             p.setColor(Theme.GHOST);
             g.drawText(items.get(0).name.substring(prefix().length()), cx + 3 * dp, y + base, p);
@@ -1266,11 +1373,29 @@ public class CodeView extends View {
 
     public String getText() { return String.join("\n", lines); }
 
+    /** Character offset into {@link #getText()} for the given (row, col). */
+    private int rowColToOffset(int r, int c) {
+        int clampedRow = Math.max(0, Math.min(lines.size() - 1, r));
+        int offset = Math.max(0, Math.min(lines.get(clampedRow).length(), c));
+        for (int i = 0; i < clampedRow; i++) offset += lines.get(i).length() + 1;
+        return offset;
+    }
+
+    /** Converts a character offset in {@link #getText()} into clamped {row, col}. */
+    private int[] offsetToRowCol(int offset) {
+        int left = Math.max(0, offset);
+        for (int i = 0; i < lines.size(); i++) {
+            int len = lines.get(i).length();
+            if (left <= len) return new int[]{i, left};
+            left -= len + 1;
+        }
+        int last = lines.size() - 1;
+        return new int[]{last, lines.get(last).length()};
+    }
+
     /** Cursor position as a character offset into {@link #getText()}. */
     public int cursorOffset() {
-        int offset = col;
-        for (int i = 0; i < row; i++) offset += lines.get(i).length() + 1;
-        return offset;
+        return rowColToOffset(row, col);
     }
 
     /** Replaces the whole text (used by the formatter) as one undoable edit. */
@@ -1279,10 +1404,9 @@ public class CodeView extends View {
         closeMenu();
         fill(text);
         composing = 0;
-        row = 0;
-        int left = Math.max(0, cursor);
-        while (row < lines.size() - 1 && left > lines.get(row).length()) left -= lines.get(row++).length() + 1;
-        col = Math.min(left, lines.get(row).length());
+        int[] rc = offsetToRowCol(cursor);
+        row = rc[0];
+        col = rc[1];
         edited();
     }
     public String position() { return "Ln " + (row + 1) + ", Col " + (col + 1) + "  " + ident.scope(lines, row, lang); }
@@ -1290,7 +1414,9 @@ public class CodeView extends View {
     public String lineColumn() { return (row + 1) + ":" + (col + 1); }
     public void indent() {
         String added = ghost();
+        QuickFixEngine.Fix fix = activeFix();
         if (added != null) acceptGhost(added);
+        else if (fix != null) applyFix(fix);
         else if (items.isEmpty()) insert(ident.unit());
         else accept(items.get(0));
     }
@@ -1321,13 +1447,63 @@ public class CodeView extends View {
         return true;
     }
 
-    @Override public boolean onCheckIsTextEditor() { return true; }
-
+    @Override public boolean onCheckIsTextEditor() { return true; }\n
     @Override public InputConnection onCreateInputConnection(EditorInfo out) {
         out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
         out.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+        if (hasSel()) {
+            int[] q = range();
+            out.initialSelStart = rowColToOffset(q[0], q[1]);
+            out.initialSelEnd = rowColToOffset(q[2], q[3]);
+        } else {
+            out.initialSelStart = out.initialSelEnd = cursorOffset();
+        }
         return new BaseInputConnection(this, false) {
+            @Override public CharSequence getTextBeforeCursor(int n, int flags) {
+                if (n <= 0) return "";
+                String all = getText();
+                int end = hasSel() ? Math.min(rowColToOffset(sr, sc), cursorOffset()) : cursorOffset();
+                end = Math.max(0, Math.min(all.length(), end));
+                return all.substring(Math.max(0, end - n), end);
+            }
+            @Override public CharSequence getTextAfterCursor(int n, int flags) {
+                if (n <= 0) return "";
+                String all = getText();
+                int start = hasSel() ? Math.max(rowColToOffset(sr, sc), cursorOffset()) : cursorOffset();
+                start = Math.max(0, Math.min(all.length(), start));
+                return all.substring(start, Math.min(all.length(), start + n));
+            }
+            @Override public ExtractedText getExtractedText(ExtractedTextRequest req, int flags) {
+                ExtractedText et = new ExtractedText();
+                et.text = getText();
+                et.startOffset = 0;
+                et.partialStartOffset = -1;
+                et.partialEndOffset = -1;
+                if (hasSel()) {
+                    int[] q = range();
+                    et.selectionStart = rowColToOffset(q[0], q[1]);
+                    et.selectionEnd = rowColToOffset(q[2], q[3]);
+                } else {
+                    et.selectionStart = et.selectionEnd = cursorOffset();
+                }
+                return et;
+            }
+            @Override public boolean setSelection(int start, int end) {
+                int[] a = offsetToRowCol(start);
+                int[] b = offsetToRowCol(end);
+                sr = a[0];
+                sc = a[1];
+                row = b[0];
+                col = b[1];
+                sel = (start != end);
+                composing = 0;
+                typed = false;
+                closeMenu();
+                reveal();
+                notifyChanged();
+                return true;
+            }
             @Override public boolean commitText(CharSequence t, int cursor) {
                 if (composing > 0) replace(composing, 0, t.toString());
                 else insert(t.toString());
