@@ -4,12 +4,18 @@ def commitHash = (System.getenv("GITHUB_SHA") ?: {
     try { "git rev-parse HEAD".execute().text.trim() } catch (Throwable ignored) { "" }
 }() ?: "dev").trim()
 
-// "PixelX AI": the line completion model and its runner. PixelX loads it from this installed APK.
-// The model is not in git: CI puts it into src/main/assets from the release.
+// "PixelX AI": Qwen2.5-Coder 0.5B on llama.cpp. PixelX loads it from this installed APK.
+// The model is not in git: CI puts it into src/main/jniLibs, so that installing unpacks it to a
+// real file that can be mapped into memory.
 android {
     externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
     // PixelX loads the library from this app's folder, so it has to be unpacked at install.
-    packagingOptions { jniLibs { useLegacyPackaging = true } }
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libqwen_model.so"      // a model, nothing to strip
+        }
+    }
     namespace = "pro.pixelx.ai"
     compileSdk = 37
 
@@ -19,8 +25,9 @@ android {
         ndk { abiFilters "arm64-v8a" }
         targetSdk = 34
         versionCode = 1
-        versionName = "0.0.1"
+        versionName = "0.1.0"
         manifestPlaceholders = [commitHash: commitHash]
+        externalNativeBuild { cmake { arguments "-DCMAKE_BUILD_TYPE=Release" } }
     }
 
     def keystore = System.getenv("PIXELX_KEYSTORE")

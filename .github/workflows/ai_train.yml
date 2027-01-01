@@ -14,9 +14,6 @@ on:
         type: boolean
         description: Continue from the released checkpoint
         default: false
-  push:
-    branches: [main]
-    paths: ["plugins/ai/train.request"]
 
 permissions:
   contents: write
@@ -36,7 +33,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: plugins/ai
+        working-directory: plugins/ai_backup
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,7 +54,7 @@ jobs:
     timeout-minutes: 355
     defaults:
       run:
-        working-directory: plugins/ai
+        working-directory: plugins/ai_backup
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -113,7 +110,7 @@ jobs:
         run: |
           gh release download "$PXAI_RELEASE" --repo "${{ github.repository }}" -p history.json -D . || true
           git fetch -q --depth 1 origin main
-          git show FETCH_HEAD:plugins/ai/train.request > latest.request       # chain=false there stops the chain
+          git show FETCH_HEAD:plugins/ai_backup/train.request > latest.request       # chain=false there stops the chain
           NEXT=$(python pxai/rounds.py out/report.json history.json latest.request)
           echo "$NEXT" | tee -a "$GITHUB_STEP_SUMMARY"
           gh release upload "$PXAI_RELEASE" --repo "${{ github.repository }}" history.json --clobber
@@ -127,6 +124,6 @@ jobs:
         with:
           name: pixelx-ai-model
           path: |
-            plugins/ai/out/pixelx-ai.bin
-            plugins/ai/out/report.json
+            plugins/ai_backup/out/pixelx-ai.bin
+            plugins/ai_backup/out/report.json
           if-no-files-found: ignore

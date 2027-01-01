@@ -1,7 +1,3 @@
-build/
-.gradle/
-out/
-__pycache__/
-plugin/src/main/assets/
-*.jks
-*.pt
+plugin/src/main/jniLibs/
+model/
+host/

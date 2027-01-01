@@ -1,0 +1,1 @@
+The model is libqwen_model.so in the plugin's native libraries; PixelX only expects this file to exist.

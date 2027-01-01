@@ -664,8 +664,10 @@ public class CodeView extends View {
         StringBuilder prefix = new StringBuilder();
         for (int i = 0; i < at; i++) prefix.append(lines.get(i)).append('\n');
         prefix.append(head);
+        StringBuilder below = new StringBuilder();
+        for (int i = at + 1; i < lines.size() && i <= at + 20; i++) below.append('\n').append(lines.get(i));
         String facts = index.aiFacts(lines, file);
-        AiPlugin.complete(getContext(), facts, prefix.toString(), added -> {
+        AiPlugin.complete(getContext(), facts, prefix.toString(), below.toString(), added -> {
             // typing or moving since then means the answer is for another place
             if (row != at || at >= lines.size() || col != head.length() || hasSel()
                     || !lines.get(at).startsWith(head) || !closersOnly(lines.get(at).substring(col))) return;

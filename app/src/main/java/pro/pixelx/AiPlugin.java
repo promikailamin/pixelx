@@ -27,7 +27,7 @@ public final class AiPlugin {
 
     // Written on THREAD only.
     private static volatile Object engine;
-    private static Method complete, cancel, fix, close;    // fix and close: newer plugins only
+    private static Method complete, fill, cancel, fix, close;    // fill, fix, close: newer plugins only
     private static boolean repairs;      // fix takes the error's kind and the lines below
     private static long loadedAt;
     private static volatile int latest;
@@ -115,7 +115,8 @@ public final class AiPlugin {
      * Asks for the code after the cursor: the rest of the line and perhaps more lines. The answer
      * comes on the UI thread, again each time it has grown, until a newer request is made.
      */
-    public static void complete(Context context, String facts, String prefix, Consumer<String> answer) {
+    public static void complete(Context context, String facts, String prefix, String suffix,
+                                Consumer<String> answer) {
         Context app = context.getApplicationContext();
         int request = stop();
         THREAD.execute(() -> {
@@ -127,7 +128,9 @@ public final class AiPlugin {
                         if (request == latest) answer.accept(added);
                     });
                 };
-                show.accept((String) complete.invoke(engine, facts, prefix, 80, 0.3f, show));
+                show.accept((String) (fill != null
+                        ? fill.invoke(engine, facts, prefix, suffix, 80, 0.3f, show)
+                        : complete.invoke(engine, facts, prefix, 80, 0.3f, show)));
             } catch (Exception | OutOfMemoryError | LinkageError e) {     // never worth a crash
                 Log.e("PixelX", "PixelX AI failed", e);
             }
@@ -159,6 +162,13 @@ public final class AiPlugin {
         complete = type.getMethod("complete", String.class, String.class, int.class, float.class,
                 Consumer.class);
         cancel = type.getMethod("cancel");
+        try {
+            // plugins whose model can also read what comes after the cursor
+            fill = type.getMethod("fill", String.class, String.class, String.class, int.class, float.class,
+                    Consumer.class);
+        } catch (NoSuchMethodException e) {
+            fill = null;
+        }
         repairs = false;
         try {
             close = type.getMethod("close");

@@ -1,410 +1,254 @@
 package pro.pixelx.ai;
 
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The whole public face of the plugin; PixelX calls it by reflection, so keep the signatures:
  * {@code new Engine(InputStream)},
  * {@code complete(facts, prefix, maxTokens, minProbability, partial)},
+ * {@code fill(facts, prefix, suffix, maxTokens, minProbability, partial)},
  * {@code repair(facts, prefix, brokenLine, after, code, count)}, {@code cancel()}, {@code close()}.
+ *
+ * <p>The model is a base model: it is given code only, never instructions, and continues it.
  */
 public final class Engine {
-    private static final Pattern HEAL = Pattern.compile("(?:[A-Z]?[a-z]+|[A-Z]+| +)$");
-    private static final Pattern ID = Pattern.compile("\\bid=(\\w+)");
-    private static final Pattern LAYOUT = Pattern.compile("(?m)^// layout (\\w+):");
-
-    private static final Pattern COMMENTS = Pattern.compile(
-            "(\"(?:[^\"\\\\\n]++|\\\\.)*+\"|'(?:[^'\\\\\n]++|\\\\.)*+')|//[^\n]*+|/\\*.*?\\*/", Pattern.DOTALL);
-
-    private static final int MAX_LINES = 12;
-    /** A "{" this many lines above the cursor counts as just opened: the suggestion may close it. */
-    private static final int FRESH = 4;
+    private static final int CONTEXT = 2048, MAX_NEW = 96, MAX_LINES = 8;
     /**
-     * How sure (geometric mean over a line) the model must be: to show the cursor line at all, for
-     * a line that an open block still needs, and for a further line that nothing asks for.
+     * How sure (geometric mean over a line) the model must be: for the cursor line, for the cursor
+     * line when it is still empty, for a line an open block needs, and for any other further line.
      */
-    private static final double FIRST = 0.6, INSIDE = 0.2, BEYOND = 0.75;
+    private static final double FIRST = 0.5, EMPTY = 0.7, INSIDE = 0.35, BEYOND = 0.8;
 
-    private final Model model;
-    private final int[] fed;
-    private final float[][] states;
-    private int cached;
-    private volatile boolean cancelled;
+    private long runner;
+    private final Object lock = new Object();      // cancel() comes from another thread than close()
 
-    public Engine(InputStream modelFile) throws IOException {
-        model = new Model(modelFile);
-        fed = new int[model.ctx];
-        states = new float[model.ctx][];
+    /** PixelX hands over a file of the APK's assets; the model itself is among the libraries. */
+    public Engine(InputStream unused) throws IOException {
+        this(modelFile(unused));
     }
 
-    /** Stops the running {@link #complete}, which then returns what it has. */
+    Engine(String model) throws IOException {
+        runner = Native.open(model, CONTEXT, threads());
+        if (runner == 0) throw new IOException("Could not load the model " + model);
+    }
+
+    private static String modelFile(InputStream unused) throws IOException {
+        if (unused != null) unused.close();
+        if ("aarch64".equals(System.getProperty("os.arch")) && !processorIsNewEnough()) {
+            throw new IOException("This phone's processor is too old for PixelX AI");
+        }
+        try {
+            ClassLoader loader = Engine.class.getClassLoader();
+            Object path = loader.getClass().getMethod("findLibrary", String.class).invoke(loader, "qwen_model");
+            if (path != null) return (String) path;
+        } catch (ReflectiveOperationException e) {
+            throw new IOException("Could not look for the model", e);
+        }
+        throw new IOException("The model is not in this installation");
+    }
+
+    /** The library is built for the dot product instructions; without them it would crash. */
+    private static boolean processorIsNewEnough() {
+        try (BufferedReader info = new BufferedReader(new FileReader("/proc/cpuinfo"))) {
+            for (String line; (line = info.readLine()) != null; ) {
+                if (line.startsWith("Features")) return line.contains("asimddp") && line.contains("asimdhp");
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        return false;
+    }
+
+    /** The fast cores only: the slow ones hold the others back. */
+    private static int threads() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        return cores >= 8 ? 4 : Math.max(1, cores / 2);
+    }
+
+    /** Stops what is running, which then returns what it has. */
     public void cancel() {
-        cancelled = true;
+        synchronized (lock) {
+            if (runner != 0) Native.cancel(runner, true);
+        }
+    }
+
+    public synchronized void close() {
+        synchronized (lock) {
+            if (runner != 0) Native.free(runner);
+            runner = 0;
+        }
+    }
+
+    public String complete(String facts, String prefix, int maxTokens, float minProbability,
+                           Consumer<String> partial) {
+        return fill(facts, prefix, "", maxTokens, minProbability, partial);
     }
 
     /**
-     * @param facts   what the file can use, as in training: "// layout name: Type id=x, ...\n" lines,
-     *                then "// class Name: Type field, Ret method(T a)\n" lines; or ""
+     * @param facts   what the file can use, as comment lines, or ""
      * @param prefix  the file up to the cursor
+     * @param suffix  the file below the cursor's line, starting with "\n", or ""
      * @param partial if not null, gets the suggestion each time another line of it is ready
      * @return whole lines only: the rest of the cursor line, then further lines while a block is
-     *         still open (closed by hand if the model cannot) or the model is very sure; or ""
+     *         still open or the model is very sure; or ""
      */
-    public synchronized String complete(String facts, String prefix, int maxTokens, float minProbability,
-                                        Consumer<String> partial) {
-        cancelled = false;
-        Tokenizer tok = model.tokenizer;
-        maxTokens = Math.max(1, Math.min(maxTokens, model.ctx * 3 / 8));
-        prefix = asTrained(Tokenizer.clean(prefix));
-        if (prefix.length() > 6000) prefix = prefix.substring(prefix.length() - 6000);
-        facts = typed(facts);
-        // The last word may be unfinished: take it back and make the model write it again.
-        Matcher m = HEAL.matcher(prefix);
-        String heal = m.find() ? m.group() : "";
-        List<Integer> head = head(facts);
-        List<Integer> body = tok.encode(prefix.substring(0, prefix.length() - heal.length()));
-        int room = model.ctx - Math.min(maxTokens, 64) - head.size() - 1;
-        if (body.size() > room) {
-            // Cut at a line start that moves in big steps, so the cache survives typing.
-            int start = (body.size() - room + 47) / 48 * 48;
-            while (start < body.size() && body.get(start - 1) != Tokenizer.NEWLINE) start++;
-            if (start >= body.size()) start = body.size() - room;
-            body = body.subList(start, body.size());
-        }
-        int n = read(head, body);
-        if (n < 0) return "";
+    public synchronized String fill(String facts, String prefix, String suffix, int maxTokens,
+                                    float minProbability, Consumer<String> partial) {
+        if (runner == 0) return "";
+        Native.cancel(runner, false);
+        if (!read(facts, prefix, suffix) || minProbability > 1) return "";     // above 1: only warm up
 
-        String typed = prefix.substring(Math.max(0, prefix.length() - 200));
-        String start = prefix.substring(prefix.lastIndexOf('\n') + 1);      // what is on the cursor line
-        int indent = indentation(start.trim().isEmpty() ? start + heal : start);
-        String scope = scope(prefix);       // from a just opened block, or else the cursor line
-        StringBuilder done = new StringBuilder();       // accepted lines
-        StringBuilder line = new StringBuilder();       // the line being written
+        String start = prefix.substring(prefix.lastIndexOf('\n') + 1);         // on the cursor line
+        String scope = Text.scope(prefix);
+        String next = Text.next(suffix);
+        int indent = Text.indentation(start);
+        StringBuilder done = new StringBuilder();
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        float[] info = new float[2];
         double logs = 0;
         int tokens = 0, lines = 0;
-        // Up to maxTokens normally; an unfinished line or block may use what is left of the window.
-        for (int step = 0; n < model.ctx && !cancelled; step++) {
-            boolean owes = depth(scope + done) > 0;
-            if (step >= maxTokens && !(owes || lines == 0)) break;
-            float[] logits = model.logits(states[n - 1]);
-            boolean[] allowed = allowed(facts, typed + done + line, heal);
-            float top = -Float.MAX_VALUE;
-            int best = -1;
-            for (int i = 0; i < logits.length; i++) {
-                if ((allowed == null || allowed[i]) && logits[i] > top) {
-                    top = logits[i];
-                    best = i;
-                }
-            }
-            if (best <= Tokenizer.BOS) break;
-            double sum = 0;
-            for (int i = 0; i < logits.length; i++) {
-                if (allowed == null || allowed[i]) sum += Math.exp(logits[i] - top);
-            }
-            // The first token decides whether there is anything to say; after that the line is finished.
-            if (lines == 0 && tokens == 0 && 1 / sum < minProbability / 2) break;
-            logs -= Math.log(sum);
+        boolean stop = false;
+        for (int step = 0; step < Math.min(maxTokens, MAX_NEW) && !stop; step++) {
+            int token = Native.pick(runner, 0, info);
+            boolean end = Native.end(runner, token);
+            if (step == 0 && info[0] < minProbability / 2) break;
+            logs += Math.log(Math.max(info[0], 1e-6f));
             tokens++;
-            if (best == Tokenizer.NEWLINE) {
-                if (!heal.isEmpty()) break;
-                double sure = Math.exp(logs / tokens);
-                String text = line.toString();
-                if (text.trim().startsWith("//")) break;        // a marker of repair examples
-                if (lines == 0) {
-                    // Nothing on this line to go by means it has to be surer still.
-                    if (sure < (start.trim().isEmpty() && !owes ? BEYOND : FIRST) && !text.isEmpty()) return "";
-                    done.append(text);
-                } else {
-                    int after = depth(scope + done + "\n" + text);
-                    if (text.trim().isEmpty() || after < 0 || sure < (owes ? INSIDE : BEYOND)
-                            || !text.trim().startsWith("}") && indentation(text) < indent
-                            || repeats(done, text)) {
-                        break;
-                    }
-                    done.append('\n').append(text);
+            byte[] piece = end ? new byte[]{'\n'} : Native.piece(runner, token);
+            // A token may hold the end of one line, blank lines and the indentation of the next.
+            for (byte b : piece) {
+                if (b != '\n') {
+                    line.write(b);
+                    continue;
                 }
-                line.setLength(0);
+                String text = new String(line.toByteArray(), StandardCharsets.UTF_8);
+                String trimmed = text.trim();
+                double sure = Math.exp(logs / tokens);
+                // the bracket of a block the suggestion opened itself may look like the next line
+                boolean own = trimmed.startsWith("}") && Text.depth(start + done) > 0;
+                if (Text.comment(trimmed) || !trimmed.isEmpty() && !own && trimmed.equals(next)) {
+                    stop = true;        // no prose, and nothing the file already has next
+                } else if (lines == 0) {
+                    // an empty rest of the line is fine after code: the block goes on below
+                    stop = trimmed.isEmpty() ? start.trim().isEmpty()
+                            : sure < (start.trim().isEmpty() ? EMPTY : FIRST);
+                } else {
+                    boolean open = open(scope, done, prefix, suffix);
+                    stop = trimmed.isEmpty() || Text.depth(scope + done + "\n" + text) < 0
+                            || sure < (open ? INSIDE : BEYOND)
+                            || !trimmed.startsWith("}") && Text.indentation(text) < indent
+                            || Text.repeats(done, text);
+                }
+                if (stop) break;
+                if (lines > 0) done.append('\n');
+                done.append(text);
                 lines++;
-                if (partial != null && !cancelled && done.length() > 0) partial.accept(done + closers(scope, done));
-                String end = done.toString().trim();
-                boolean closed = depth(scope + done) <= 0 && (end.endsWith("}") || end.endsWith("});"));
-                if (closed || lines >= MAX_LINES && depth(scope + done) <= 0 || lines >= MAX_LINES * 2) break;
+                line.reset();
                 logs = 0;
                 tokens = 0;
-                feed(best, n++);
-                continue;
+                if (partial != null && done.length() > 0) partial.accept(closed(scope, done, prefix, suffix));
+                String so_far = done.toString().trim();
+                // a finished statement or block is enough: what would follow is guesswork
+                stop = lines >= MAX_LINES || !open(scope, done, prefix, suffix)
+                        && (so_far.endsWith(";") || so_far.endsWith("}") || so_far.endsWith("});"));
+                if (stop) break;
             }
-            String text = tok.text[best];
-            if (!heal.isEmpty()) {
-                int used = Math.min(heal.length(), text.length());
-                heal = heal.substring(used);
-                text = text.substring(used);
-            }
-            line.append(text);
-            feed(best, n++);
+            if (end || !stop && !Native.accept(runner, token)) break;
         }
-        // Half a line is never shown.
-        return lines == 0 ? "" : done + closers(scope, done);
+        return lines == 0 || done.length() == 0 ? "" : closed(scope, done, prefix, suffix);
+    }
+
+    /** Whether a block still needs closing, here and not further down in the file. */
+    private static boolean open(String scope, CharSequence done, String prefix, String suffix) {
+        return Text.depth(scope + done) > 0 && (suffix.isEmpty() || Text.depth(prefix + done + suffix) > 0);
+    }
+
+    /** Adds the closing brackets, unless the file below already has them. */
+    private static String closed(String scope, CharSequence done, String prefix, String suffix) {
+        if (!suffix.isEmpty() && Text.depth(prefix + done + suffix) <= 0) return done.toString();
+        return done + Text.closers(scope, done);
     }
 
     /**
-     * Writes a broken line again. The checker of the editor decides which candidate, if any, is
-     * right: the model is only asked for likely ones.
+     * Writes a broken line again, from the code around it. The checker of the editor decides which
+     * candidate, if any, is right.
      *
-     * @param prefix the file up to the broken line, ending in a newline
-     * @param broken the line the editor marks, without its newline
-     * @param after  the lines below it, or ""
-     * @param code   what kind of error it is, one letter of "snmtfaco" (pxai/repair.py)
      * @return up to count different lines, the likeliest first; none of them equals the broken one
      */
     public synchronized String[] repair(String facts, String prefix, String broken, String after,
                                         String code, int count) {
-        cancelled = false;
-        Tokenizer tok = model.tokenizer;
-        prefix = asTrained(Tokenizer.clean(prefix));
-        if (prefix.length() > 1800) prefix = prefix.substring(prefix.length() - 1800);
-        broken = Tokenizer.clean(broken);
-        StringBuilder below = new StringBuilder();
-        int lines = 0;
-        for (String line : asTrained(Tokenizer.clean(after) + "\n").split("\n")) {
-            if (line.trim().isEmpty()) continue;
-            below.append("//+").append(line).append('\n');
-            if (++lines == 4) break;
-        }
-        List<Integer> head = head(typed(facts));
-        List<Integer> body = tok.encode(prefix + below + "//?" + code + " " + broken + "\n");
-        int room = model.ctx - 72 - head.size() - 1;
-        if (body.size() > room) body = body.subList(body.size() - room, body.size());
-        int start = read(head, body);
         Set<String> found = new LinkedHashSet<>();
-        if (start < 0) return new String[0];
-
-        // Greedy first; then again, taking the second choice where the model was least sure.
-        List<double[]> doubts = new ArrayList<>();          // {margin, step, token}
-        for (int attempt = 0; found.size() < count && attempt <= count * 2 && !cancelled; attempt++) {
-            double[] other = null;
-            if (attempt > 0) {
-                if (attempt > doubts.size()) break;
-                other = doubts.get(attempt - 1);
-            }
-            StringBuilder line = new StringBuilder();
-            int n = start;
+        if (runner == 0) return new String[0];
+        Native.cancel(runner, false);
+        String indent = broken.substring(0, Text.indentation(broken));
+        List<double[]> doubts = new ArrayList<>();          // {margin, step}
+        float[] info = new float[2];
+        for (int attempt = 0; found.size() < count && attempt <= count; attempt++) {
+            if (attempt > doubts.size() || !read(facts, prefix + indent, "\n" + after)) break;
+            int other = attempt == 0 ? -1 : (int) doubts.get(attempt - 1)[1];
+            ByteArrayOutputStream line = new ByteArrayOutputStream();
             boolean whole = false;
-            for (int step = 0; step < 64 && n < model.ctx && !cancelled; step++) {
-                float[] logits = model.logits(states[n - 1]);
-                int best = 1, next = -1;
-                for (int i = 2; i < logits.length; i++) {
-                    if (logits[i] > logits[best]) {
-                        next = best;
-                        best = i;
-                    } else if (next < 0 || logits[i] > logits[next]) {
-                        next = i;
-                    }
-                }
-                if (attempt == 0) doubts.add(new double[]{logits[best] - logits[next], step, next});
-                if (other != null && other[1] == step) best = (int) other[2];
-                if (best == Tokenizer.NEWLINE) {
+            for (int step = 0; step < 64 && !whole; step++) {
+                int token = Native.pick(runner, step == other ? 1 : 0, info);
+                if (attempt == 0) doubts.add(new double[]{info[1], step});
+                if (Native.end(runner, token)) {
                     whole = true;
                     break;
                 }
-                line.append(tok.text[best]);
-                feed(best, n++);
+                for (byte b : Native.piece(runner, token)) {
+                    if (b == '\n') whole = true;
+                    if (!whole) line.write(b);
+                }
+                if (!whole && !Native.accept(runner, token)) return found.toArray(new String[0]);
             }
             if (attempt == 0) doubts.sort((a, b) -> Double.compare(a[0], b[0]));
-            String text = line.toString();
+            String text = indent + new String(line.toByteArray(), StandardCharsets.UTF_8);
             if (whole && !text.trim().isEmpty() && !text.equals(broken)) found.add(text);
         }
         return found.toArray(new String[0]);
     }
 
-    /** Frees the model's memory; the engine cannot be used afterwards. */
-    public synchronized void close() {
-        model.close();
-    }
-
-    /** Every file starts with its type in training; Java is assumed when the caller names none. */
-    private static String typed(String facts) {
-        facts = Tokenizer.clean(facts);
-        return facts.startsWith("//:") ? facts : "//:java\n" + facts;
-    }
-
-    private List<Integer> head(String facts) {
-        List<Integer> head = model.tokenizer.encode(facts);
-        return head.size() > model.ctx / 2 ? head.subList(0, model.ctx / 2) : head;
-    }
-
-    /** Feeds what is not already in the cache; returns the number of tokens, or -1 when cancelled. */
-    private int read(List<Integer> head, List<Integer> body) {
-        int[] ids = new int[1 + head.size() + body.size()];
-        int n = 0;
-        ids[n++] = Tokenizer.BOS;
-        for (int id : head) ids[n++] = id;
-        for (int id : body) ids[n++] = id;
-        int same = 0;
-        while (same < cached && same < n && fed[same] == ids[same]) same++;
-        cached = same;
-        for (int p = same; p < n; p++) {
-            if (cancelled) return -1;
-            feed(ids[p], p);
-        }
-        return n;
-    }
-
-    /** The end of the prefix that holds the blocks the suggestion is responsible for. */
-    static String scope(String prefix) {
-        String[] lines = prefix.split("\n", -1);
-        int last = lines.length - 1;
-        StringBuilder scope = new StringBuilder(lines[last]);
-        for (int i = last - 1; i >= Math.max(0, last - FRESH); i--) {
-            String with = lines[i] + "\n" + scope;
-            // Take a line only if it opens the block the cursor is in.
-            if (lines[i].trim().endsWith("{") && depth(with) == depth(scope.toString()) + 1) return with;
-            if (lines[i].trim().endsWith("}")) break;
-            scope.insert(0, lines[i] + "\n");
-        }
-        return lines[last];
-    }
-
-    /** The lines that close what the suggestion itself opened and did not close. */
-    static String closers(String scope, CharSequence done) {
-        String code = scope + done;
-        List<int[]> open = new ArrayList<>();       // {character, position}
-        char quote = 0;
-        for (int i = 0; i < code.length(); i++) {
-            char c = code.charAt(i);
-            if (quote != 0) {
-                if (c == '\\') i++;
-                else if (c == quote || c == '\n') quote = 0;
-            } else if (c == '"' || c == '\'') {
-                quote = c;
-            } else if (c == '{' || c == '(') {
-                open.add(new int[]{c, i});
-            } else if ((c == '}' || c == ')') && !open.isEmpty()) {
-                open.remove(open.size() - 1);
+    /** Gives the model the project's facts and the code around the cursor, in its fill-in form. */
+    private boolean read(String facts, String prefix, String suffix) {
+        String head = Text.facts(facts), before = Text.before(prefix), after = Text.after(suffix);
+        while (true) {
+            List<int[]> parts = new ArrayList<>();
+            boolean fim = !after.trim().isEmpty();
+            if (fim) parts.add(tokens("<|fim_prefix|>", true));
+            parts.add(tokens(head + before, false));
+            if (fim) {
+                parts.add(tokens("<|fim_suffix|>", true));
+                parts.add(tokens(after, false));
+                parts.add(tokens("<|fim_middle|>", true));
             }
-        }
-        StringBuilder out = new StringBuilder();
-        for (int i = open.size() - 1; i >= 0 && open.get(i)[1] >= scope.length(); i--) {
-            int at = open.get(i)[1];
-            if (open.get(i)[0] == '(') {
-                out.append(')');
+            int length = 0;
+            for (int[] part : parts) length += part.length;
+            if (length > CONTEXT - MAX_NEW - 8 && before.length() > 200) {
+                before = before.substring(before.length() / 3);     // unusually dense code
                 continue;
             }
-            int lineStart = code.lastIndexOf('\n', at) + 1;
-            out.append('\n').append(code, lineStart, lineStart + indentation(code.substring(lineStart))).append('}');
-            // A block opened inside a call, as in "setListener(new Listener() {", ends it too.
-            boolean call = false;
-            while (i > 0 && open.get(i - 1)[0] == '(' && open.get(i - 1)[1] >= lineStart) {
-                out.append(')');
-                call = true;
-                i--;
+            if (length == 0 || length > CONTEXT - MAX_NEW - 8) return false;
+            int[] all = new int[length];
+            int at = 0;
+            for (int[] part : parts) {
+                System.arraycopy(part, 0, all, at, part.length);
+                at += part.length;
             }
-            if (call) out.append(';');
+            return Native.feed(runner, all);
         }
-        return out.toString();
     }
 
-    /** A small model can fall into writing the same statement again and again. */
-    private static boolean repeats(CharSequence done, String next) {
-        String line = next.trim();
-        if (line.length() < 4 || line.equals("});")) return false;
-        for (String before : done.toString().split("\n")) if (before.trim().equals(line)) return true;
-        return false;
-    }
-
-    /** Brackets opened minus brackets closed, ignoring those in strings and characters. */
-    static int depth(String code) {
-        int depth = 0;
-        char quote = 0;
-        for (int i = 0; i < code.length(); i++) {
-            char c = code.charAt(i);
-            if (quote != 0) {
-                if (c == '\\') i++;
-                else if (c == quote || c == '\n') quote = 0;
-            } else if (c == '"' || c == '\'') {
-                quote = c;
-            } else if (c == '{' || c == '(') {
-                depth++;
-            } else if (c == '}' || c == ')') {
-                depth--;
-            }
-        }
-        return depth;
-    }
-
-    private static int indentation(String line) {
-        int n = 0;
-        while (n < line.length() && line.charAt(n) == ' ') n++;
-        return n;
-    }
-
-    /** The training data has no comments, package lines or runs of blank lines (pxai/prepare.py). */
-    static String asTrained(String code) {
-        Matcher m = COMMENTS.matcher(code);
-        StringBuffer plain = new StringBuffer();
-        while (m.find()) {
-            m.appendReplacement(plain, m.group(1) == null ? "" : Matcher.quoteReplacement(m.group(1)));
-        }
-        m.appendTail(plain);
-        String[] lines = plain.toString().split("\n", -1);
-        StringBuilder out = new StringBuilder();
-        boolean blank = true;
-        for (int i = 0; i < lines.length - 1; i++) {
-            String line = lines[i].replaceAll("\\s+$", "");
-            if (line.startsWith("package ") || line.isEmpty() && blank) continue;
-            blank = line.isEmpty();
-            out.append(line).append('\n');
-        }
-        return out.append(lines[lines.length - 1]).toString();
-    }
-
-    private void feed(int token, int pos) {
-        states[pos] = model.step(token, pos);
-        fed[pos] = token;
-        cached = pos + 1;
-    }
-
-    /** Which tokens may come next, or null for any. */
-    private boolean[] allowed(String facts, String code, String heal) {
-        String[] text = model.tokenizer.text;
-        if (!heal.isEmpty()) {
-            boolean[] ok = new boolean[text.length];
-            for (int i = 0; i < text.length; i++) {
-                ok[i] = !text[i].isEmpty() && (text[i].startsWith(heal) || heal.startsWith(text[i]));
-            }
-            return ok;
-        }
-        // After "R.id." or "R.layout.", only names that exist.
-        int at = code.length();
-        while (at > 0 && (Character.isLetterOrDigit(code.charAt(at - 1)) || code.charAt(at - 1) == '_')) at--;
-        String before = code.substring(0, at), word = code.substring(at);
-        Pattern source = before.endsWith("R.id.") ? ID : before.endsWith("R.layout.") ? LAYOUT : null;
-        if (source == null) return null;
-        Set<String> names = new LinkedHashSet<>();
-        for (Matcher m = source.matcher(facts); m.find(); ) names.add(m.group(1));
-        if (names.isEmpty()) return null;
-        boolean whole = names.contains(word);
-        List<String> rest = new ArrayList<>();
-        for (String name : names) {
-            if (name.startsWith(word) && name.length() > word.length()) rest.add(name.substring(word.length()));
-        }
-        boolean[] ok = new boolean[text.length];
-        Arrays.fill(ok, false);
-        for (int i = 1; i < text.length; i++) {
-            char first = text[i].isEmpty() ? 0 : text[i].charAt(0);
-            boolean ends = first != '_' && !Character.isLetterOrDigit(first);
-            if (whole && ends) ok[i] = true;
-            for (String r : rest) if (!text[i].isEmpty() && r.startsWith(text[i])) ok[i] = true;
-        }
-        return ok;
+    private int[] tokens(String text, boolean special) {
+        return Native.tokenize(runner, text.getBytes(StandardCharsets.UTF_8), special);
     }
 }
