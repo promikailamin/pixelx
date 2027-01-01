@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import pro.pixelx.Settings;
 import pro.pixelx.AiPlugin;
 import pro.pixelx.complete.LineCompleter;
+import pro.pixelx.complete.SuggestionManager;
 
 /** Custom editor view: two-axis panning, pinch zoom, fixed gutter, no wrapping. */
 public class CodeView extends View {
@@ -36,6 +37,7 @@ public class CodeView extends View {
     private final ConnectorEngine connector;
     private final IdentEngine ident = new IdentEngine();
     private final ProjectIndex index = new ProjectIndex();
+    private final SuggestionManager suggestionManager = new SuggestionManager();
     private java.util.List<ProjectIndex.Sym> items = new ArrayList<>();
     private String hint, workDir, file;
     private final android.graphics.RectF popup = new android.graphics.RectF();
@@ -124,8 +126,7 @@ public class CodeView extends View {
     }
 
     private void setSize(float s) { size = s; p.setTextSize(s); dirty = true; }
-    private float lh() { return size * 1.45f; }
-    private float gutter() { return p.measureText("0") * (String.valueOf(lines.size()).length() + 2); }
+    private float lh() { return size * 1.45f; }\n    private float gutter() { return p.measureText("0") * (String.valueOf(lines.size()).length() + 2); }
 
     /** x offset of every char boundary; tabs jump to the next multiple of 4 columns. */
     private float[] xs(String s) {
@@ -305,8 +306,7 @@ public class CodeView extends View {
 
     /** Puts the cursor on a line (from 0) and scrolls to it, also before the first layout. */
     public void goTo(int line, int column) {
-        if (getWidth() == 0) { post(() -> goTo(line, column)); return; }
-        row = Math.max(0, Math.min(lines.size() - 1, line));
+        if (getWidth() == 0) { post(() -> goTo(line, column)); return; }\n        row = Math.max(0, Math.min(lines.size() - 1, line));
         col = Math.max(0, Math.min(lines.get(row).length(), column));
         sel = false;
         composing = 0;
@@ -470,12 +470,16 @@ public class CodeView extends View {
         hint = null;
         findPair();
         // A guess stays while what is typed still agrees with it; otherwise a new one is made
-        // after a pause.
+        // after an adaptive pause tuned to typing cadence and trigger context.
         removeCallbacks(guess);
-        AiPlugin.stop();                    // an answer for the old text is no use
+        suggestionManager.cancel();
         if (ghost() == null) {
+            if (ghostLine != null) suggestionManager.onDismissed();
             ghostLine = null;
-            postDelayed(guess, settings.ghostDelay());
+            String head = lines.get(row).substring(0, Math.min(col, lines.get(row).length()));
+            String prevLine = row > 0 ? lines.get(row - 1) : "";
+            int delay = suggestionManager.nextDelayMs(settings.ghostDelay(), head, prevLine);
+            postDelayed(guess, delay);
         }
         if (listener != null) listener.onChanged();
         invalidate();
@@ -597,7 +601,7 @@ public class CodeView extends View {
     /** Puts other text on a line, as one step that undo takes back. */
     public void replaceLine(int at, String text) {
         if (at < 0 || at >= lines.size()) return;
-        AiPlugin.stop();
+        suggestionManager.cancel();
         sel = false;
         composing = 0;
         row = at;
@@ -664,8 +668,11 @@ public class CodeView extends View {
         StringBuilder prefix = new StringBuilder();
         for (int i = 0; i < at; i++) prefix.append(lines.get(i)).append('\n');
         prefix.append(head);
+        String prevLine = at > 0 ? lines.get(at - 1) : "";
+        String nextLine = at + 1 < lines.size() ? lines.get(at + 1) : "";
         String facts = index.aiFacts(lines, file);
-        AiPlugin.complete(getContext(), facts, prefix.toString(), added -> {
+        suggestionManager.resolve(getContext(), facts, prefix.toString(), head,
+                prevLine, nextLine, byRules, added -> {
             // typing or moving since then means the answer is for another place
             if (row != at || at >= lines.size() || col != head.length() || hasSel()
                     || !lines.get(at).startsWith(head) || !closersOnly(lines.get(at).substring(col))) return;
@@ -715,6 +722,9 @@ public class CodeView extends View {
     }
 
     private void acceptGhost(String added) {
+        String head = lines.get(row).substring(0, Math.min(col, lines.get(row).length()));
+        String prevLine = row > 0 ? lines.get(row - 1) : "";
+        suggestionManager.onAccepted(prevLine, head, added);
         String rest = lines.get(row).substring(col);
         // closers the guess brings itself are replaced, others stay behind it
         int replaced = !rest.isEmpty() && added.contains(rest.trim()) ? rest.length() : 0;
@@ -905,6 +915,7 @@ public class CodeView extends View {
     }
 
     private void type(String t) {
+        suggestionManager.onEdit(false);
         sel = hasSel();      // drop a collapsed selection before editing
         if (hasSel() || t.length() != 1) { replace(0, 0, t); return; }
         char c = t.charAt(0);
@@ -961,7 +972,7 @@ public class CodeView extends View {
         reveal(); notifyChanged();
     }
 
-    private void backspace() { erase(); suggest(); }
+    private void backspace() { suggestionManager.onEdit(true); erase(); suggest(); }
 
     private void erase() {
         sel = hasSel();      // drop a collapsed selection before editing
@@ -1304,8 +1315,7 @@ public class CodeView extends View {
                 replace(composing, 0, t.toString());
                 composing = t.length(); suggest(); return true;
             }
-            @Override public boolean performContextMenuAction(int id) { return command(id); }
-            @Override public CharSequence getSelectedText(int flags) { return hasSel() ? selected() : null; }
+            @Override public boolean performContextMenuAction(int id) { return command(id); }\n            @Override public CharSequence getSelectedText(int flags) { return hasSel() ? selected() : null; }
             @Override public boolean finishComposingText() { composing = 0; return true; }
             @Override public boolean deleteSurroundingText(int before, int after) {
                 for (int i = 0; i < before; i++) backspace();
