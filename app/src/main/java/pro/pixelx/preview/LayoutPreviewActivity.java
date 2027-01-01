@@ -45,18 +45,17 @@ public final class LayoutPreviewActivity extends Activity {
         try {
             LayoutPreviewEngine engine = new LayoutPreviewEngine(this, project);
             ProjectResources res = engine.projectResources();
-            if (outlineOnly) {
-                applySystemBars(0xFF121212, 0xFF121212, false, false);
-                host.setBackgroundColor(0xFF121212);
-            } else {
-                applySystemBars(res.statusBarColor(), res.navigationBarColor(),
-                        res.lightStatusBar(), res.lightNavigationBar());
-                host.setBackgroundColor(engine.backgroundColor());
-            }
+            host.setBackgroundColor(outlineOnly ? 0xFF121212 : engine.backgroundColor());
             View inflated = engine.inflate(layout);
             host.addView(inflated, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             setContentView(host);
+            if (outlineOnly) {
+                applySystemBars(0xFF121212, 0xFF121212, false, false);
+            } else {
+                applySystemBars(res.statusBarColor(), res.navigationBarColor(),
+                        res.lightStatusBar(), res.lightNavigationBar());
+            }
         } catch (PreviewException pe) {
             showError(layout, pe);
         } catch (Throwable e) {
@@ -66,10 +65,10 @@ public final class LayoutPreviewActivity extends Activity {
     }
 
     private void showError(File layout, PreviewException pe) {
-        applySystemBars(0xFF16161A, 0xFF16161A, false, false);
         PreviewErrorView errorView = new PreviewErrorView(this, pe);
         errorView.setFitsSystemWindows(true);
         setContentView(errorView);
+        applySystemBars(0xFF16161A, 0xFF16161A, false, false);
     }
 
     @SuppressWarnings("deprecation")
@@ -77,6 +76,7 @@ public final class LayoutPreviewActivity extends Activity {
         Window w = getWindow();
         w.setStatusBarColor(statusColor);
         w.setNavigationBarColor(navColor);
+        View decor = w.getDecorView();
 
         if (Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(true);
@@ -89,14 +89,14 @@ public final class LayoutPreviewActivity extends Activity {
                 c.setSystemBarsAppearance(flags, mask);
             }
         } else {
-            int vis = w.getDecorView().getSystemUiVisibility();
+            int vis = decor.getSystemUiVisibility();
             if (lightStatus) vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             else vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (Build.VERSION.SDK_INT >= 27) {
                 if (lightNav) vis |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 else vis &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             }
-            w.getDecorView().setSystemUiVisibility(vis);
+            decor.setSystemUiVisibility(vis);
         }
     }
 }
