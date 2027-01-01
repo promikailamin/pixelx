@@ -86,6 +86,12 @@ jobs:
           javac -d "$RUNNER_TEMP/complete" app/src/main/java/pro/pixelx/complete/*.java tools/test/CompletionCheck.java
           java -cp "$RUNNER_TEMP/complete" CompletionCheck app/src/main/java
 
+      - name: Test the suggestion engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/suggest"
+          javac -d "$RUNNER_TEMP/suggest" app/src/main/java/pro/pixelx/complete/*.java tools/test/SuggestionCheck.java
+          java -cp "$RUNNER_TEMP/suggest" SuggestionCheck
+
       - name: Test code formatters
         run: |
           mkdir -p "$RUNNER_TEMP/formatter"

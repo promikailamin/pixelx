@@ -113,15 +113,15 @@ public final class AiPlugin {
 
     /**
      * Asks for the code after the cursor: the rest of the line and perhaps more lines. The answer
-     * comes on the UI thread, again each time it has grown, until a newer request is made.
+     * comes on the UI thread, again each time it has grown, until a newer request is made;
+     * then null, once.
      */
     public static void complete(Context context, String facts, String prefix, Consumer<String> answer) {
         Context app = context.getApplicationContext();
         int request = stop();
         THREAD.execute(() -> {
-            if (request != latest) return;
             try {
-                if (!load(app) || request != latest) return;
+                if (request != latest || !load(app) || request != latest) return;
                 Consumer<String> show = added -> {
                     if (!added.isEmpty()) UI.post(() -> {
                         if (request == latest) answer.accept(added);
@@ -130,6 +130,8 @@ public final class AiPlugin {
                 show.accept((String) complete.invoke(engine, facts, prefix, 80, 0.3f, show));
             } catch (Exception | OutOfMemoryError | LinkageError e) {     // never worth a crash
                 Log.e("PixelX", "PixelX AI failed", e);
+            } finally {
+                UI.post(() -> answer.accept(null));     // the request has ended
             }
         });
     }

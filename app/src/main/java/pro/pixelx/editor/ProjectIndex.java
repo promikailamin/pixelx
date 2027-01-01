@@ -187,6 +187,23 @@ final class ProjectIndex {
         return found;
     }
 
+    private static final java.util.Set<String> EVERY_CLASS = new HashSet<>(java.util.Arrays.asList(
+            "equals", "hashCode", "toString", "getClass", "wait", "notify", "notifyAll", "clone",
+            "values", "valueOf", "name", "ordinal", "compareTo"));
+
+    /** True only when the whole type of "receiver" is known and it has no method of this name. */
+    boolean lacksMethod(List<String> lines, String file, String receiver, String method) {
+        if (EVERY_CLASS.contains(method)) return false;
+        Context c = new Context(lines, file);
+        String type = typeOf(c, Collections.singletonList(receiver), new boolean[1]);
+        if (type == null) return false;
+        List<String> own = new ArrayList<>();
+        String base = c.androidBase(type, own);
+        // a parent that is not indexed (a library, Kotlin) could have it
+        if (base == null && (own.isEmpty() || c.up.get(own.get(own.size() - 1)) != null)) return false;
+        return members(c, type, method::equals, null).isEmpty();
+    }
+
     /** The type of a chain like {@code a.b().c}; statics[0] is set when it names a class. */
     private String typeOf(Context c, List<String> chain, boolean[] statics) {
         String first = chain.get(0), type = null;
