@@ -126,7 +126,8 @@ public class CodeView extends View {
     }
 
     private void setSize(float s) { size = s; p.setTextSize(s); dirty = true; }
-    private float lh() { return size * 1.45f; }\n    private float gutter() { return p.measureText("0") * (String.valueOf(lines.size()).length() + 2); }
+    private float lh() { return size * 1.45f; }
+    private float gutter() { return p.measureText("0") * (String.valueOf(lines.size()).length() + 2); }
 
     /** x offset of every char boundary; tabs jump to the next multiple of 4 columns. */
     private float[] xs(String s) {
@@ -306,7 +307,8 @@ public class CodeView extends View {
 
     /** Puts the cursor on a line (from 0) and scrolls to it, also before the first layout. */
     public void goTo(int line, int column) {
-        if (getWidth() == 0) { post(() -> goTo(line, column)); return; }\n        row = Math.max(0, Math.min(lines.size() - 1, line));
+        if (getWidth() == 0) { post(() -> goTo(line, column)); return; }
+        row = Math.max(0, Math.min(lines.size() - 1, line));
         col = Math.max(0, Math.min(lines.get(row).length(), column));
         sel = false;
         composing = 0;
@@ -1315,7 +1317,8 @@ public class CodeView extends View {
                 replace(composing, 0, t.toString());
                 composing = t.length(); suggest(); return true;
             }
-            @Override public boolean performContextMenuAction(int id) { return command(id); }\n            @Override public CharSequence getSelectedText(int flags) { return hasSel() ? selected() : null; }
+            @Override public boolean performContextMenuAction(int id) { return command(id); }
+            @Override public CharSequence getSelectedText(int flags) { return hasSel() ? selected() : null; }
             @Override public boolean finishComposingText() { composing = 0; return true; }
             @Override public boolean deleteSurroundingText(int before, int after) {
                 for (int i = 0; i < before; i++) backspace();
