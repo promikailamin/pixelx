@@ -1,4 +1,4 @@
-"""Trains inside a time budget on a CPU, checkpoints often, resumes, and exports.
+"""Trains inside a time budget on a CPU or GPU, checkpoints often, resumes, and exports.
 
     python train.py --data ../data --out ../out --hours 5
     python train.py --data ../data --probe          (only measure the machine)
@@ -27,8 +27,9 @@ from tokenizer import BOS, Tokenizer
 NEWLINE = 10
 BATCH = 32
 AUTO = ("small", "medium")
-# The large model is trained over many runs: one learning-rate curve over all of them.
+# The large/xlarge models are trained over many runs: one learning-rate curve over all of them.
 LARGE_TOKENS = 800_000_000
+XLARGE_TOKENS = 2_000_000_000
 # The second stage (--context data3): project facts and repairs, over a longer window.
 CONTEXT, CONTEXT_TOKENS, FIX_SHARE = 768, 300_000_000, 0.2
 # The third stage (--repair): repairs that say what is wrong, made afresh for every batch.
@@ -188,7 +189,6 @@ def main():
     else:
         preset, bf16 = probe(a.hours, sizes)
     device = "cuda" if gpu else "cpu"
-    step_size = BATCH * 2 if gpu else BATCH
     data, out = Path(a.data), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     tok = Tokenizer.load(data / "tokenizer.json")
@@ -205,6 +205,9 @@ def main():
     print("files", len(train), "tokens", sum(len(h) + len(b) for h, b in train), "repairs", len(fixes), flush=True)
 
     config = state["config"] if state else PRESETS[preset if a.size == "auto" else a.size]
+    xlarge = config["dim"] >= 640
+    large = config["dim"] >= 384
+    step_size = (16 if xlarge else BATCH * 2) if gpu else (8 if xlarge else BATCH)
     if a.context:
         config = dict(config, ctx=CONTEXT)          # no weight depends on the window's length
         step_size = max(1, step_size * 384 // CONTEXT)
@@ -212,8 +215,8 @@ def main():
     done_tokens = 0
     decay = [p for p in model.parameters() if p.dim() > 1]
     rest = [p for p in model.parameters() if p.dim() <= 1]
-    large = config["dim"] >= 384
-    peak = 1.5e-3 if large else 3e-3 if config["dim"] <= 192 else 2.2e-3
+    peak = 6e-4 if xlarge else 1.5e-3 if large else 3e-3 if config["dim"] <= 192 else 2.2e-3
+    target_tokens = XLARGE_TOKENS if xlarge else LARGE_TOKENS
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.1}, {"params": rest, "weight_decay": 0.0}],
                             lr=peak, betas=(0.9, 0.95), fused=True)
     if state:
@@ -226,8 +229,13 @@ def main():
     stage = "repair" if a.repair else "context" if a.context else "base"
     before = state.get("stage", "context" if "stage_start" in state else "base") if state else None
     stage_start = state.get("stage_start", done_tokens) if before == stage and a.context else done_tokens
+    # New data in the folders: the curve starts again, or it would be read at the lowest rate.
+    data_tokens = sum(len(h) + len(b) for h, b in train)
+    if state and a.context and data_tokens > 1.1 * state.get("data_tokens", 0):
+        stage_start = done_tokens
+        print("more data than last time: the learning rate starts again", flush=True)
     stage_tokens, share = (REPAIR_TOKENS, REPAIR_SHARE) if a.repair else (CONTEXT_TOKENS, FIX_SHARE)
-    print("model", config, f"{model.count() / 1e6:.2f}M parameters", flush=True)
+    print("model", config, f"{model.count() / 1e6:.2f}M parameters", "batch", step_size, flush=True)
 
     batches = Batches(train, config["ctx"], seed=done_tokens % 100003 + 1, facts_weight=2 if a.context else 5)
     repairs = Batches(fixes, config["ctx"], seed=done_tokens % 99991 + 3, facts_weight=1, at_end=True) if fixes else None
@@ -244,7 +252,8 @@ def main():
 
     def save(with_score):
         torch.save({"config": config, "model": model.state_dict(), "opt": opt.state_dict(),
-                    "tokens": done_tokens, "stage_start": stage_start, "stage": stage}, out / "checkpoint.pt")
+                    "tokens": done_tokens, "stage_start": stage_start, "stage": stage,
+                    "data_tokens": data_tokens}, out / "checkpoint.pt")
         model.eval()
         quantized = export(model, tok, out / "pixelx-ai.bin")
         with torch.no_grad():
@@ -271,7 +280,7 @@ def main():
             lr = (3e-4 if a.repair else 4e-4) * warm * max(0.1, curve)
         elif large:
             warm = min(1.0, (done_tokens + step_size * config["ctx"]) / 4e6)
-            curve = 0.5 * (1 + math.cos(math.pi * min(done_tokens / LARGE_TOKENS, 1.0)))
+            curve = 0.5 * (1 + math.cos(math.pi * min(done_tokens / target_tokens, 1.0)))
             lr = peak * warm * max(0.1, curve)
         else:
             warm = min(1.0, (step + 1) / 300)

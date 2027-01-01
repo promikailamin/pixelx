@@ -1,0 +1,93 @@
+SIM Air (formerly NRFR PRO, https://github.com/ken-0819/SIM-Air)
+Copyright 2026 ken-0819 (KeYanken)
+
+========================================================================
+ORIGINAL PROJECT ATTRIBUTION & UNOFFICIAL DERIVATIVE NOTICE
+========================================================================
+
+SIM Air is an UNOFFICIAL community derivative and independent
+re-implementation inspired by the open-source project "Nrfr":
+
+  - Original Project : Ackites/Nrfr
+  - Original Author  : Antkites (GitHub: https://github.com/Ackites , X: @actkites)
+  - Original Repo    : https://github.com/Ackites/Nrfr
+  - Original Package : com.github.nrfr
+  - Original License : Apache License 2.0
+
+Disclaimer of Affiliation:
+  SIM Air is NOT affiliated with, endorsed by, or maintained by
+  Antkites (Ackites). All trademarks, project names, and copyrights
+  of the original project belong to their respective owners.
+
+Summary of Modifications (Apache License 2.0, Section 4(b)):
+  - Retained / Referenced from Ackites/Nrfr:
+      * Core concept of rootless SIM country code modification via Android
+        CarrierConfigLoader + Shizuku.
+      * Earlier NRFR PRO releases used launcher adaptive icon assets (res/drawable/ic_launcher_foreground.xml
+        and res/mipmap-*/ic_launcher*).
+  - Changed in SIM Air 3.0.0 (package com.simair.app):
+      * Replaced launcher artwork, renamed app and package, updated UI,
+        and separated app settings, logs and release checks.
+  - Independently Rewritten / Added in NRFR PRO (package com.github.nrfr.pro):
+      * Pure native Java UI and build pipeline (replacing Jetpack Compose/Gradle)
+        with Apple HIG styling and multi-ROM / Android 8–17 (API 26–37+) adaptation.
+      * Dual privilege engine supporting both native Root (UID 0) and Shizuku
+        no-restart Instrumentation channel.
+      * Four-layer SIM/CarrierConfig override, 8-dimension read-back audit,
+        original parameter backup/restore, and boot/SIM-ready auto-restore.
+      * Built-in changelog viewer and GitHub Releases update checker.
+
+========================================================================
+THIRD-PARTY OPEN SOURCE SOFTWARE NOTICES
+========================================================================
+
+This repository includes and distributes source code from the following
+third-party open-source projects, each subject to its respective license:
+
+------------------------------------------------------------------------
+1. RikkaApps / Shizuku-API
+   Paths   : src/rikka/** , src/moe/shizuku/**
+   Source  : https://github.com/RikkaApps/Shizuku-API
+   License : MIT License
+------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2021 RikkaW
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------
+2. LSPosed / AndroidHiddenApiBypass
+   Paths   : src/org/lsposed/hiddenapibypass/**
+   Source  : https://github.com/LSPosed/AndroidHiddenApiBypass
+   License : Apache License 2.0
+------------------------------------------------------------------------
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use these files except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.

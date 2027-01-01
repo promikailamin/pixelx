@@ -1,0 +1,66 @@
+# 内容许可 · Content License
+
+本仓库中的**代码**采用 [Apache-2.0](LICENSE)。
+
+以下**内容**（content）不适用 Apache-2.0，单独采用
+[Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/legalcode.zh-Hans)：
+
+- `app/src/main/assets/quiz/*_grade_*.json` 中的全部题目（27 份分片，共 129,796 题）
+- `docs/img/**` —— 实机截图
+- `docs/**` 下的图表与示意图
+
+## 题库为自有内容
+
+内置题库由本项目自行组织与生成（源文件 `K12全部题库_20261204.json`，
+生成脚本 `tools/build_bank.py`），**不包含任何第三方题库数据**，也不受
+PoHW 或其他题库项目的许可约束。
+
+题目在入库前经过以下处理：
+
+- 同一学科下题干（忽略空白与标点）重复的，只保留最早出现的一道；
+- 四个选项都带「A / B / C / D 」标签时整体去掉标签；
+- 统一为 9 字段的 K12 Schema，按学科 × 年级分片。
+
+题库内容仅用于家庭学习场景；如发现题目本身存在事实性错误，欢迎提 issue 指正。
+
+## 你可以（仅限上方 CC BY-SA 内容）
+
+- 自由复制、分发、修改这些内容，包括商业用途
+- 但必须**署名**（注明来源为本项目）并**以相同许可**分发修改后的版本
+
+## 你不可以（仅限上方 CC BY-SA 内容）
+
+- 把题库单独抽出放进闭源或付费产品而不开放相同许可
+- 移除或伪造署名
+
+## 关于「聚合」
+
+代码与题库是**独立作品**，在本仓库中仅作为聚合（mere aggregation）一起分发。
+因此 CC BY-SA 4.0 的「相同方式共享」条款**不会**传染到 Apache-2.0 的代码部分；
+反之亦然。
+
+## 题库格式来源
+
+自定义题库的**导入格式与数据结构**采用
+[K12 题库工厂](https://github.com/mtvtopcom/k12-question-bank)
+（`mtvtopcom/k12-question-bank`，MIT License，© 2026 mtvtopcom）的题目 Schema
+与四种导出格式定义：9 个必填字段（`topic_id` / `topic_name` / `stem` / `options` /
+`answer` / `explanation` / `difficulty` / `bloom` / `type`）、`topic_id` 命名规则、
+JSON / CSV / Excel-TSV / TXT 四种格式。
+
+- 本项目**只对齐格式**，未包含上游的知识点地图（`knowledge-map/`）、出题管道
+  （`src/`）与桌面应用；
+- 按 MIT 协议保留其版权声明，详见 [docs/bank-format.md](docs/bank-format.md)；
+- 该 MIT 许可**只覆盖格式定义与上游代码**，不改变本题库内容的授权状态——
+  题库内容仍按 CC BY-SA 4.0 授权。
+
+## 第三方组件
+
+以下组件以未修改的发行文件形式随应用分发，采用 Apache-2.0，**不属于**上方 CC BY-SA 内容：
+
+| 组件 | 版本 | 用途 |
+| --- | --- | --- |
+| [ZXing core](https://github.com/zxing/zxing) | 3.5.3 | 电视端生成二维码 |
+| [SheetJS Community Edition](https://sheetjs.com/) | 0.20.3 | 手机上传页解析表格 |
+
+许可全文见各自仓库。

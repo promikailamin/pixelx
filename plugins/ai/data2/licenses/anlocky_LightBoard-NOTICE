@@ -1,0 +1,12 @@
+LightBoard
+Copyright 2026 The LightBoard contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+1. The app builds a dictionary on your device from a frequency list that you choose yourself. One common source is FrequencyWords (author Hermit Dave, https://github.com/hermitdave/FrequencyWords; license CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/; data derived from OpenSubtitles subtitles and the OPUS corpus). If you redistribute dictionaries you built, follow the license of the source list: attribution and sharing under the same terms.
+
+2. The emoji list is based on Unicode data (Copyright © Unicode, Inc.) under the Unicode License v3: https://www.unicode.org/license.txt. The glyph images themselves are drawn by your system font.
+
+3. System services of the device (speech recognition, spell checking, autofill, clipboard) belong to their owners and work under their terms.
+
+Names and trademarks of other companies and products belong to their owners and are mentioned only to describe compatibility and visual style. The project is independent, is not affiliated with these companies and is not endorsed by them.

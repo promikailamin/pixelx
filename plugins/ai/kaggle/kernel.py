@@ -7,36 +7,34 @@ import subprocess
 import urllib.error
 import urllib.request
 
-REPO = "https://github.com/promikailamin/pixelx_ai"
+REPO = "https://github.com/promikailamin/pixelx"
 HOURS = "4.5"
-STAGE = "base"         # the workflow writes "context" or "repair" here for later stages
-SIZE = "xlarge"        # "xlarge" (~98.3M) or "large" (~28M)
-# Where each size's checkpoint is: the workflow publishes xlarge to the repository it runs in.
-HOMES = {"xlarge": "https://github.com/promikailamin/pixelx", "large": REPO}
+STAGE = "repair"       # the workflow writes its choices into these three lines
+SIZE = "large"         # "large" (~28M) or "xlarge" (~98.3M)
 
 
 def run(*command):
     subprocess.run(command, check=True)
 
 
-run("git", "clone", "-q", "--depth", "1", REPO, "/tmp/pixelx_ai")
+run("git", "clone", "-q", "--depth", "1", REPO, "/tmp/pixelx")
+AI = "/tmp/pixelx/plugins/ai"
 resume = []
-# Keep 100M checkpoints separate from the 28M plugin checkpoint so shapes never collide.
-releases = ["model-100m"] if SIZE == "xlarge" else ["model", "model-repair", "model-context", "model-large"]
+# The newest checkpoint of the size; each size keeps its own, so shapes never collide.
+releases = ["model-100m"] if SIZE == "xlarge" else ["model", "pixelx_model"]
 for release in releases:
     try:
-        urllib.request.urlretrieve(HOMES[SIZE] + "/releases/download/" + release + "/checkpoint.pt",
-                                   "/tmp/checkpoint.pt")
+        urllib.request.urlretrieve(REPO + "/releases/download/" + release + "/checkpoint.pt", "/tmp/checkpoint.pt")
         resume = ["--resume", "/tmp/checkpoint.pt"]
-        print("continuing from", release)
+        print("continuing from the release", release, flush=True)
         break
     except urllib.error.HTTPError as e:
         if e.code != 404:       # anything else must not restart the model from nothing
             raise
-if STAGE != "base" and not resume:
-    raise SystemExit("this stage needs the model's checkpoint")
-context = ["--context", "/tmp/pixelx_ai/data3"] if STAGE != "base" else []
+if not resume and (STAGE != "base" or SIZE == "large"):
+    raise SystemExit("no checkpoint found: not starting the model again from nothing")
+context = ["--context", AI + "/data3"] if STAGE != "base" else []
 if STAGE == "repair":
     context.append("--repair")
-run("python", "-u", "/tmp/pixelx_ai/pxai/train.py", "--data", "/tmp/pixelx_ai/data2", "--out", "/kaggle/working",
+run("python", "-u", AI + "/pxai/train.py", "--data", AI + "/data2", "--out", "/kaggle/working",
     "--size", SIZE, "--hours", HOURS, *resume, *context)

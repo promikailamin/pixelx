@@ -1,0 +1,38 @@
+HatLekha
+Copyright 2026 MD. Mahfuz Ahmed
+
+The code and the OCR model weights are licensed under the Apache License 2.0
+(see LICENSE), except for the parts listed below. These credits are required
+by the licenses of the material used. None of the authors below endorse this
+project.
+
+models/bangla-ocr.bin, models/bangla-ocr.onnx (and the copy in demo/ocr-models.js)
+  Trained with adapted versions of:
+  - BN-HTRd: A Benchmark Dataset for Document Level Offline Bangla Handwritten
+    Text Recognition, Md Ataur Rahman et al.
+    https://doi.org/10.17632/743k6dm543.4 (CC BY 4.0)
+  - IIIT-INDIC-HW-WORDS (Bengali), Santhoshini Gongidi and C. V. Jawahar
+    https://cvit.iiit.ac.in/research/projects/cvit-projects/iiit-indic-hw-words
+    (CC BY 4.0)
+  - Zilla-64, Copyright (c) 2021 Md Mahadi Hasan Nahid, Md Ali Azad, Sushil Singha
+    https://github.com/mahadi-nahid/Zilla-64-Dataset (MIT)
+  - GNHK: A Dataset for English Handwriting in the Wild, Alex W. C. Lee,
+    Jonathan Chung, Marco Lee (GoodNotes)
+    https://github.com/GoodNotes/GNHK-dataset (CC BY 4.0)
+  CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+models/pairs.bin, models/words.txt (and the copies in demo/ocr-models.js)
+  Contain word statistics from Bangla Wikipedia, by Wikipedia contributors.
+  These files are licensed under CC BY-SA 4.0.
+  https://creativecommons.org/licenses/by-sa/4.0/
+  The word list also uses tahmid02016/bangla-wordlist (Unlicense).
+
+models/text-find.bin (and the copy in demo/text-find-model.js)
+  PP-OCRv3 mobile text detection model from PaddleOCR, Copyright PaddlePaddle
+  Authors, Apache License 2.0. Changed: converted to a smaller graph with
+  8-bit weights.
+  https://github.com/PaddlePaddle/PaddleOCR
+
+docs/sample-1.png, docs/sample-2.png
+  Handwriting from BN-HTRd (credited above, CC BY 4.0). Changed: cropped and
+  shown beside the model's output.
