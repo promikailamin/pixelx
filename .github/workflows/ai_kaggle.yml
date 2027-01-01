@@ -9,8 +9,13 @@ on:
         type: choice
         options: [train, fetch]
         default: train
+      size:
+        description: xlarge = ~98.3M Android code model; large = ~28M model
+        type: choice
+        options: [xlarge, large]
+        default: xlarge
       stage:
-        description: base = the large model; context = project facts; repair = fixing red lines
+        description: base = the main model; context = project facts; repair = fixing red lines
         type: choice
         options: [base, context, repair]
         default: base
@@ -51,7 +56,7 @@ jobs:
       - name: Start the GPU run
         if: inputs.action == 'train'
         run: |
-          sed -i 's/^STAGE = "base"/STAGE = "${{ inputs.stage }}"/; s/^HOURS = "4.5"/HOURS = "${{ inputs.hours }}"/' kaggle/kernel.py
+          sed -i 's/^STAGE = "base"/STAGE = "${{ inputs.stage }}"/; s/^HOURS = "4.5"/HOURS = "${{ inputs.hours }}"/; s/^SIZE = "xlarge"/SIZE = "${{ inputs.size }}"/' kaggle/kernel.py
           cat > kaggle/kernel-metadata.json <<JSON
           {"id": "$KERNEL", "title": "pixelx-ai-train", "code_file": "kernel.py", "language": "python",
            "kernel_type": "script", "is_private": true, "enable_gpu": true, "enable_internet": true,
@@ -83,7 +88,7 @@ jobs:
         run: |
           kaggle kernels output "$KERNEL" -p out
           test -f out/checkpoint.pt
-          TAG=model          # one model: every stage upgrades it
+          if [ "${{ inputs.size }}" = "xlarge" ]; then TAG=model-100m; else TAG=model; fi
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "${{ github.repository }}" --title "PixelX AI model ($TAG)" --notes "The PixelX AI model." --latest=false
           gh release upload "$TAG" --repo "${{ github.repository }}" out/pixelx-ai.bin out/checkpoint.pt out/report.json --clobber
