@@ -1447,7 +1447,8 @@ public class CodeView extends View {
         return true;
     }
 
-    @Override public boolean onCheckIsTextEditor() { return true; }\n
+    @Override public boolean onCheckIsTextEditor() { return true; }
+
     @Override public InputConnection onCreateInputConnection(EditorInfo out) {
         out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
