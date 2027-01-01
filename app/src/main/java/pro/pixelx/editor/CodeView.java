@@ -710,10 +710,12 @@ public class CodeView extends View {
         String line = lines.get(row);
         try {
             // Mid-line quick fixes (typos, duplicate ';', missing '()', missing ';') work anywhere on the line.
-            QuickFixEngine.Fix fix = QuickFixEngine.findFix(line, col);
-            if (fix != null) {
-                pendingFix = fix;
-                pendingFixRow = row;
+            if (settings.rules()) {
+                QuickFixEngine.Fix fix = QuickFixEngine.findFix(line, col);
+                if (fix != null) {
+                    pendingFix = fix;
+                    pendingFixRow = row;
+                }
             }
             if (!closersOnly(line.substring(col))) {
                 invalidate();
@@ -730,10 +732,13 @@ public class CodeView extends View {
                 invalidate();
                 return;
             }
-            String added = new LineCompleter(index.corpus(file), index.resources()).complete(lines, row, head);
-            if (added != null) {
-                ghostLine = head + added;
-                ghostRow = row;
+            String added = null;
+            if (settings.rules()) {
+                added = new LineCompleter(index.corpus(file), index.resources()).complete(lines, row, head);
+                if (added != null) {
+                    ghostLine = head + added;
+                    ghostRow = row;
+                }
             }
             // The model can add to what the rules found, or find something where they have nothing.
             if (settings.ai()) askModel(head, added);

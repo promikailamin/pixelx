@@ -22,7 +22,8 @@ public final class Settings {
     public int number(String key, int fallback) { return prefs.getInt(key, fallback); }
     public void set(String key, int value) { prefs.edit().putInt(key, value).apply(); }
 
-    public boolean ghost() { return on(GHOST); }\n    public boolean rules() { return on(RULES); }
+    public boolean ghost() { return on(GHOST); }
+    public boolean rules() { return on(RULES); }
     public boolean ai() { return on(AI); }
     public int ghostDelay() { return number(GHOST_DELAY, 250); }
     public boolean suggestionList() { return on(SUGGESTIONS); }
