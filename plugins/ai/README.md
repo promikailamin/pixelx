@@ -14,15 +14,9 @@ of the line, plus further lines while it stays sure and they belong to the same 
 
 ## Train
 
-Edit `train.request` and push it, or run **Train model** under Actions. A short `probe` job first
-shows what the runner can do; the `train` job then stays inside the time budget (6 h job limit).
-The model, checkpoint and `report.json` go to the release `model-latest`, every 30 minutes and at
-the end.
-
-**Chained runs.** With `chain=true` each successful run starts the next one from its checkpoint,
-until the validation loss of three runs in a row improves by less than 0.5% (`history.json` in the
-release). To stop earlier, set `chain=false` in `train.request` on `main`, or cancel the run. A
-failed run does not start another one; push `train.request` (with `resume=true`) to go on.
+**Train on Kaggle GPU** is the fast way. **Train model** goes on from the released checkpoint on a
+GitHub CPU runner, many times slower. It saves to the release `model` every 30 minutes and at the
+end, and keeps what it started from in `model-backup`. Set `runs` to chain several runs.
 
 `report.json` measures completion on files the model never saw: how often it shows something,
 how often that is correct, and how often it gets the whole line.
