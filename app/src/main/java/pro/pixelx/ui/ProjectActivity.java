@@ -1,5 +1,8 @@
 package pro.pixelx.ui;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
@@ -22,6 +25,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.webkit.MimeTypeMap;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -156,6 +160,8 @@ public final class ProjectActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (left != null) left.clearPreviousHighlight();
+        if (right != null) right.clearPreviousHighlight();
         files.shutdown();       // a running copy still finishes
         thumbs.shutdownNow();
         thumbCache.evictAll();
@@ -484,7 +490,9 @@ public final class ProjectActivity extends Activity {
         /** Not empty means this side is selecting: a tap then selects instead of opening. */
         final Set<File> selected = new LinkedHashSet<>();
         private File highlighted;
-        private Runnable clearHighlight;
+        private int highlightColor;
+        private ValueAnimator highlightAnim;
+        private Runnable startHighlight;
         private File anchor;       // where a swipe's range starts
         File dir;
 
@@ -619,15 +627,30 @@ public final class ProjectActivity extends Activity {
             watch();
         }
 
-        private void clearPreviousHighlight() {
-            if (clearHighlight != null) {
-                main.removeCallbacks(clearHighlight);
-                clearHighlight = null;
+        void clearPreviousHighlight() {
+            if (startHighlight != null) {
+                list.removeCallbacks(startHighlight);
+                startHighlight = null;
+            }
+            if (highlightAnim != null) {
+                highlightAnim.cancel();
+                highlightAnim = null;
             }
             highlighted = null;
+            highlightColor = 0;
         }
 
-        /** Highlights the folder row we just navigated back from with a flat 10% opacity layer. */
+        private void applyHighlightColor(File target, int color) {
+            int index = entries.indexOf(target);
+            if (index < 0) return;
+            int childIdx = index - list.getFirstVisiblePosition();
+            if (childIdx >= 0 && childIdx < list.getChildCount()) {
+                View row = list.getChildAt(childIdx);
+                if (row != null && !selected.contains(target)) row.setBackgroundColor(color);
+            }
+        }
+
+        /** Pulses the folder row we just navigated back from smoothly 0% -> 10% -> 0% opacity. */
         private void highlightPrevious(File target) {
             int index = entries.indexOf(target);
             if (index < 0) {
@@ -635,14 +658,37 @@ public final class ProjectActivity extends Activity {
                 return;
             }
             highlighted = target;
+            highlightColor = 0;
             list.setSelection(index);
-            notifyDataSetChanged();
-            clearHighlight = () -> {
-                highlighted = null;
-                clearHighlight = null;
-                notifyDataSetChanged();
+            int baseColor = ui.color(R.color.ripple_file);
+            int maxAlpha = Color.alpha(baseColor);
+            int rgb = baseColor & 0x00FFFFFF;
+            startHighlight = () -> {
+                startHighlight = null;
+                if (isDestroyed() || !target.equals(highlighted)) return;
+                highlightAnim = ValueAnimator.ofFloat(0f, 1f, 0f);
+                highlightAnim.setDuration(320);
+                highlightAnim.setInterpolator(new AccelerateDecelerateInterpolator());
+                highlightAnim.addUpdateListener(anim -> {
+                    float factor = (Float) anim.getAnimatedValue();
+                    int alpha = Math.round(maxAlpha * factor);
+                    highlightColor = (alpha << 24) | rgb;
+                    applyHighlightColor(target, highlightColor);
+                });
+                highlightAnim.addListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (target.equals(highlighted)) {
+                            applyHighlightColor(target, 0);
+                            highlighted = null;
+                            highlightColor = 0;
+                        }
+                        if (highlightAnim == animation) highlightAnim = null;
+                    }
+                });
+                highlightAnim.start();
             };
-            main.postDelayed(clearHighlight, 600);
+            list.post(startHighlight);
         }
 
         void go(File next) {
@@ -684,7 +730,7 @@ public final class ProjectActivity extends Activity {
             row.setAlpha(1f);
             int bg = 0;
             if (file != null && selected.contains(file)) bg = ui.color(R.color.selected);
-            else if (file != null && file.equals(highlighted)) bg = ui.color(R.color.ripple_file);
+            else if (file != null && file.equals(highlighted)) bg = highlightColor;
             row.setBackgroundColor(bg);
             boolean folder = file == null || file.isDirectory();
             ImageView icon = row.findViewById(R.id.icon);
