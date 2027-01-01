@@ -11,6 +11,8 @@ REPO = "https://github.com/promikailamin/pixelx_ai"
 HOURS = "4.5"
 STAGE = "base"         # the workflow writes "context" or "repair" here for later stages
 SIZE = "xlarge"        # "xlarge" (~98.3M) or "large" (~28M)
+# Where each size's checkpoint is: the workflow publishes xlarge to the repository it runs in.
+HOMES = {"xlarge": "https://github.com/promikailamin/pixelx", "large": REPO}
 
 
 def run(*command):
@@ -23,7 +25,8 @@ resume = []
 releases = ["model-100m"] if SIZE == "xlarge" else ["model", "model-repair", "model-context", "model-large"]
 for release in releases:
     try:
-        urllib.request.urlretrieve(REPO + "/releases/download/" + release + "/checkpoint.pt", "/tmp/checkpoint.pt")
+        urllib.request.urlretrieve(HOMES[SIZE] + "/releases/download/" + release + "/checkpoint.pt",
+                                   "/tmp/checkpoint.pt")
         resume = ["--resume", "/tmp/checkpoint.pt"]
         print("continuing from", release)
         break
