@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import pro.pixelx.CrashLog;
 import pro.pixelx.Plugins;
 
 /**
@@ -461,6 +462,26 @@ public final class UpdaterSheet {
     }
 
     private void installApk(EntryDef def, File apk) {
+        // a problem here must not take the app down with it: say what it was
+        try {
+            install(def, apk);
+        } catch (Exception e) {
+            CrashLog.write(activity, e);
+            statusLine.setText("Install failed: " + e);
+        }
+    }
+
+    private void install(EntryDef def, File apk) {
+        if (RootInstaller.isRootAvailable() && def.pkg.equals(activity.getPackageName())) {
+            statusLine.setText("Updating. PixelX will close and open again…");
+            RootInstaller.updateSelf(apk, def.pkg, new RootInstaller.Callback() {
+                @Override public void onSuccess() {}
+                @Override public void onFallback(String reason) {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) installWithSystem(apk);
+                }
+            });
+            return;
+        }
         if (RootInstaller.isRootAvailable()) {
             if (statusLine != null) statusLine.setText("Requesting root to install " + def.title + "…");
             Context app = activity.getApplicationContext();

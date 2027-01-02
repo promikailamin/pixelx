@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.util.Log;
 import android.view.View;
 import android.widget.TextView;
@@ -13,6 +14,7 @@ import java.io.File;
 
 import pro.pixelx.Builder;
 import pro.pixelx.R;
+import pro.pixelx.Settings;
 import pro.pixelx.editor.LogView;
 import pro.pixelx.pipeline.BuildException;
 import pro.pixelx.project.Projects;
@@ -111,6 +113,25 @@ final class BuildDialog implements Builder.Listener {
     @Override public void on_build_complete(File built) {
         apk = built;                    // null after a library download
         state(built == null ? "Libraries ready" : "Build finished", false);
+        if (built != null && new Settings(activity).rootRun()) run(built);
+    }
+
+    private void run(File built) {
+        PackageInfo info = activity.getPackageManager().getPackageArchiveInfo(built.getAbsolutePath(), 0);
+        if (info == null) {
+            log.append("\nCan't read the package name of the built APK.");
+            return;
+        }
+        log.append("\nInstalling and opening " + info.packageName + " with root…");
+        RootInstaller.installAndLaunch(built, info.packageName, new RootInstaller.Callback() {
+            @Override public void onSuccess() {
+                log.append("\nInstalled and opened.");
+            }
+            @Override public void onFallback(String reason) {
+                log.append("\n" + reason);
+                Ui.snack(activity, "Root install failed; see the build log");
+            }
+        });
     }
 
     @Override public void on_build_cancel() {

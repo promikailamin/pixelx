@@ -9,7 +9,8 @@ public final class Settings {
             SUGGESTIONS = "suggestions", HINTS = "hints", AUTO_CLOSE = "auto_close",
             SYMBOL_BAR = "symbol_bar", SHOW_TABS = "show_tabs", TEXT_SIZE = "text_size",
             TABS = "tabs", LIVE_CHECK = "live_check", CHECK_DELAY = "check_delay",
-            WARNINGS = "warnings", DEEP_CHECK = "deep_check", VIBRATION = "vibration", AI = "ai";
+            WARNINGS = "warnings", DEEP_CHECK = "deep_check", VIBRATION = "vibration", AI = "ai",
+            ROOT_RUN = "root_run";
 
     private final SharedPreferences prefs;
 
@@ -38,4 +39,6 @@ public final class Settings {
     public boolean warnings() { return on(WARNINGS); }
     public boolean deepCheck() { return on(DEEP_CHECK); }
     public boolean vibration() { return on(VIBRATION); }
+    /** Off until asked for: it needs root. */
+    public boolean rootRun() { return prefs.getBoolean(ROOT_RUN, false); }
 }

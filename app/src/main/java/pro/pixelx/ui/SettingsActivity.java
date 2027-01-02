@@ -68,9 +68,30 @@ public class SettingsActivity extends Activity {
         toggle("Show warnings", Settings.WARNINGS);
         pluginToggle("Deep C/C++ analysis", Settings.DEEP_CHECK, Plugins.NDK);
 
+        header("Build");
+        rootRunToggle();
+
         header("General");
         toggle("Vibration", Settings.VIBRATION);
         action("Updates (PixelX & plugins)", () -> UpdaterSheet.show(ui));
+    }
+
+    private void rootRunToggle() {
+        Switch view = (Switch) getLayoutInflater().inflate(R.layout.item_library_switch, list, false);
+        view.setText("Install and open after a build (root)");
+        view.setChecked(settings.rootRun());
+        view.setOnCheckedChangeListener((v, on) -> {
+            settings.set(Settings.ROOT_RUN, on);
+            if (!on) return;
+            RootInstaller.check(new RootInstaller.Callback() {
+                @Override public void onSuccess() {}
+                @Override public void onFallback(String reason) {
+                    view.setChecked(false);
+                    Ui.snack(SettingsActivity.this, reason);
+                }
+            });
+        });
+        list.addView(view);
     }
 
     private void header(String text) {

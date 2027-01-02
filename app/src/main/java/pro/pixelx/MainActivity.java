@@ -17,6 +17,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        CrashLog.show(this);
         Suggestions.load(this);
         AiPlugin.preload(this);
         File root = new File(getFilesDir(), "projects");
